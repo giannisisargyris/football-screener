@@ -155,8 +155,14 @@ footer a, .sub a, .note a { color: var(--for) }
   main { padding-block: 14px 28px; gap: 14px }
   .panel { padding: 14px; border-radius: 14px }
   .tile .v { font-size: 22px }
-  td.l:has(.team-link), th.l:nth-child(2) { position: sticky; left: 0; background: var(--surface); z-index: 1 }
-  .team-link { font-size: 13px }
+  /* Club column stays put while the stats scroll under it: opaque, pinned to the panel's edge (not inside
+     its padding), narrow, and separated by a shadow so nothing peeks out beside it. */
+  td:has(> .team-link), table:has(td:first-child > .team-link) th:first-child, table:has(td:nth-child(2) > .team-link) th:nth-child(2) {
+    position: sticky; left: -14px; z-index: 2; background: var(--surface); box-shadow: 6px 0 8px -6px rgba(0,0,0,.45); padding-left: 14px }
+  tbody tr:hover td:has(> .team-link) { background: var(--raised) }
+  .team-link { font-size: 13px; gap: 6px }
+  .team-link .tn { max-width: 88px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle }
+  .team-link .badge { width: 24px; height: 24px; font-size: 9px }
 }
 @media (max-width: 560px) {
   .bar { grid-template-columns: 100px 1fr 52px 32px; gap: 6px }
@@ -227,7 +233,7 @@ const teamHue = k => (D.order.indexOf(k) * 137) % 360;
 const badge = (k, big) => `<span class="badge${big ? " big" : ""}" style="background:hsl(${teamHue(k)} 62% 44%)">${esc(short(k))}</span>`;
 const teamOpts = sel => D.order.map(k => `<option value="${k}"${k === sel ? " selected" : ""}>${esc(name(k))}</option>`).join("");
 const formPills = s => `<span class="form">${[...(s || "")].map(r => `<span class="pill ${r}" title="${{ W: "Win", D: "Draw", L: "Loss" }[r]}">${r}</span>`).join("")}</span>`;
-const tlink = k => `<button class="team-link" data-team="${k}">${badge(k)}${esc(name(k))}</button>`;
+const tlink = k => `<button class="team-link" data-team="${k}">${badge(k)}<span class="tn">${esc(name(k))}</span></button>`;
 const trendChip = t => { const d = t?.delta; if (d == null) return "";
   const cls = d > 0.25 ? "up" : d < -0.25 ? "down" : "flat";
   return `<span class="trend ${cls}" title="${D.trend_metric} per match, last 5 vs season: ${sgn(t.xgd_last5, 2)} vs ${sgn(t.xgd_season, 2)}">${cls === "up" ? "▲ Hot" : cls === "down" ? "▼ Cold" : "● Steady"}</span>`; };
