@@ -14,4 +14,5 @@ cp output/screener_data.json screener/data/epl.json
 for lg in laliga bundesliga seriea ligue1; do cp "output/$lg/screener_data.json" "screener/data/$lg.json"; done
 rm -f screener/screener_data.json
 python3 src/build_app.py
+python3 src/build_artifact.py
 echo "Done. Serve the phone app with: python3 -m http.server -d app 8000  (then open http://localhost:8000)"

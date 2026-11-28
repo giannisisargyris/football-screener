@@ -5,3 +5,4 @@ app/*
 !app/icons/
 screener/data/
 data/processed/
+screener/artifact.html

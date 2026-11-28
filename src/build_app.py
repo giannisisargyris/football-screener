@@ -23,7 +23,7 @@ HEAD = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#12a150">
+<meta name="theme-color" content="#16a34a">
 <meta name="description" content="Team profiles, KPIs, hit rates and stat predictions for Europe's top five football leagues.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -57,7 +57,7 @@ MANIFEST = {
     "display": "standalone",
     "orientation": "portrait",
     "background_color": "#eef4ff",
-    "theme_color": "#12a150",
+    "theme_color": "#16a34a",
     "icons": [
         {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
         {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
@@ -92,21 +92,16 @@ self.addEventListener("fetch", e => {
 """
 
 ICON_JS = r"""
-const { chromium } = require('playwright');
+const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
-  const [out] = process.argv.slice(2);
-  const svg = (pad, round) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-    <rect width="512" height="512" rx="${round}" fill="#12a150"/>
-    <g transform="translate(${pad} ${pad}) scale(${(512 - 2 * pad) / 64})">
-      <circle cx="32" cy="32" r="29" fill="#ffffff" stroke="#1b1f3b" stroke-width="3"/>
-      <polygon points="32,20 43,28 39,41 25,41 21,28" fill="#1b1f3b"/>
-      <path d="M32 20V6M43 28l13-5M39 41l8 12M25 41l-8 12M21 28L8 23" stroke="#1b1f3b" stroke-width="3" fill="none"/>
-    </g></svg>`;
+  const [out, logoPath] = process.argv.slice(2);
+  const logo = fs.readFileSync(logoPath, 'utf8');
+  const square = logo.replace('rx="15"', 'rx="0"');          // iOS and maskable icons get rounded by the OS
   const b = await chromium.launch();
   const p = await b.newPage();
-  for (const [name, size, pad, round] of [["icon-192", 192, 70, 112], ["icon-512", 512, 70, 112], ["icon-maskable-512", 512, 120, 0], ["apple-touch-icon", 180, 70, 0]]) {
+  for (const [name, size, svg, inset] of [["icon-192", 192, logo, 0], ["icon-512", 512, logo, 0], ["icon-maskable-512", 512, square, 0], ["apple-touch-icon", 180, square, 0]]) {
     await p.setViewportSize({ width: size, height: size });
-    await p.setContent(`<style>html,body{margin:0;background:transparent}</style><img src="data:image/svg+xml;base64,${Buffer.from(svg(pad, round)).toString('base64')}" width="${size}" height="${size}">`);
+    await p.setContent(`<style>html,body{margin:0;background:transparent}</style><img src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}" width="${size}" height="${size}">`);
     await p.screenshot({ path: `${out}/${name}.png`, omitBackground: true });
   }
   await b.close();
@@ -127,10 +122,12 @@ def main() -> None:
     shutil.copytree(SRC / "data", APP / "data")
     stamp = json.loads((SRC / "data" / "epl.json").read_text())["generated"]
     (APP / "sw.js").write_text(SW.replace("__VERSION__", stamp.replace(" ", "-")))
-    if not (APP / "icons" / "icon-512.png").exists():
+    logo = ROOT / "src" / "logo.svg"
+    icon = APP / "icons" / "icon-512.png"
+    if not icon.exists() or icon.stat().st_mtime < logo.stat().st_mtime:
         js = APP / "icons" / "_make_icons.js"
         js.write_text(ICON_JS)
-        subprocess.run(["node", str(js), str(APP / "icons")], check=True)
+        subprocess.run(["node", str(js), str(APP / "icons"), str(logo)], check=True)
         js.unlink()
     (APP / ".nojekyll").write_text("")
     print(f"app built in {APP} (data from {stamp})")

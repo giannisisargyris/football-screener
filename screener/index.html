@@ -166,7 +166,7 @@ footer a, .sub a, .note a { color: var(--for) }
 @media (prefers-reduced-motion: no-preference) {
   .bar .fill, .vs .meter span { transition: width .3s cubic-bezier(.3,1.4,.6,1) }
   .ball { animation: bounce 2.6s ease-in-out infinite }
-  @keyframes bounce { 0%, 100% { transform: translateY(0) rotate(0) } 50% { transform: translateY(-5px) rotate(25deg) } }
+  @keyframes bounce { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-4px) } }
   .panel { animation: pop .25s ease-out both }
   @keyframes pop { from { transform: translateY(4px) } to { transform: none } }
 }
@@ -174,7 +174,19 @@ footer a, .sub a, .note a { color: var(--for) }
 
 <header class="hero"><div class="stripes"></div><div class="wrap">
   <div class="title">
-    <svg class="ball" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="var(--surface)" stroke="var(--fg)" stroke-width="3"/><polygon points="32,20 43,28 39,41 25,41 21,28" fill="var(--fg)"/><path d="M32 20V6M43 28l13-5M39 41l8 12M25 41l-8 12M21 28L8 23" stroke="var(--fg)" stroke-width="3" fill="none"/></svg>
+    <svg class="ball" viewBox="0 0 64 64" aria-hidden="true">
+  <defs><clipPath id="lc"><rect width="64" height="64" rx="15"/></clipPath></defs>
+  <g clip-path="url(#lc)">
+    <rect width="64" height="64" fill="#16a34a"/>
+    <rect x="0" y="0" width="13" height="64" fill="#15803d"/><rect x="26" y="0" width="13" height="64" fill="#15803d"/><rect x="52" y="0" width="13" height="64" fill="#15803d"/>
+    <rect x="5" y="5" width="54" height="54" rx="3" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.6"/>
+    <line x1="32" y1="5" x2="32" y2="59" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.6"/>
+    <circle cx="32" cy="32" r="9" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.6"/>
+    <polyline points="10,48 22,38 31,42 44,24" fill="none" stroke="#ffc531" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="48" cy="19" r="8.5" fill="#ffffff" stroke="#1b1f3b" stroke-width="2"/>
+    <polygon points="48,15.2 51.6,17.8 50.2,22 45.8,22 44.4,17.8" fill="#1b1f3b"/>
+  </g>
+</svg>
     <div><h1><span id="lgName">Premier League</span> <span class="hl">Screener</span></h1><div class="sub" id="asof">Loading match data…</div></div>
   </div>
   <div class="seg leagues" role="group" aria-label="League" id="leagues">
@@ -659,7 +671,8 @@ function loadLeague(lg) {
   if (!DEFAULT_TEAM[lg]) lg = "epl";
   document.querySelectorAll("#leagues button").forEach(b => b.setAttribute("aria-pressed", b.dataset.league === lg));
   $("#view").innerHTML = `<p class="empty">Loading…</p>`;
-  const p = cache[lg] ? Promise.resolve(cache[lg]) : fetch(`data/${lg}.json`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+  const inline = document.getElementById("data-" + lg);
+  const p = cache[lg] ? Promise.resolve(cache[lg]) : inline ? Promise.resolve(JSON.parse(inline.textContent)) : fetch(`data/${lg}.json`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   p.then(d => {
     cache[lg] = d; const changed = state.league !== lg; D = d; state.league = lg;
     if (changed || !D.teams[state.team]) { state.team = DEFAULT_TEAM[lg][0]; state.home = DEFAULT_TEAM[lg][0]; state.away = DEFAULT_TEAM[lg][1]; state.fx = null; }
