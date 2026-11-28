@@ -10,6 +10,7 @@ Icons are drawn once with Playwright; rerunning reuses them.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -124,7 +125,9 @@ def main() -> None:
     (APP / "sw.js").write_text(SW.replace("__VERSION__", stamp.replace(" ", "-")))
     logo = ROOT / "src" / "logo.svg"
     icon = APP / "icons" / "icon-512.png"
-    if not icon.exists() or icon.stat().st_mtime < logo.stat().st_mtime:
+    # Icons are committed; redraw only when missing or when asked (REDRAW_ICONS=1 after editing src/logo.svg).
+    # Don't compare mtimes: a fresh git checkout gives every file the same time.
+    if not icon.exists() or os.environ.get("REDRAW_ICONS") == "1":
         js = APP / "icons" / "_make_icons.js"
         js.write_text(ICON_JS)
         subprocess.run(["node", str(js), str(APP / "icons"), str(logo)], check=True)
