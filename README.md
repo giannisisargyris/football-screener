@@ -1,0 +1,132 @@
+# Football team profiles, stat predictions and screener
+
+Five leagues: Premier League, La Liga, Bundesliga, Serie A and Ligue 1, with a league
+switcher in the screener.
+
+| League | Source | Stats |
+|---|---|---|
+| Premier League | [FPL Core Insights](https://github.com/olbauday/FPL-Core-Insights) + open-matchday for goal times and corners by half | Full: xG, possession, passes, tackles, pressing and everything below |
+| La Liga, Bundesliga, Serie A, Ligue 1 | [open-matchday](https://github.com/oladeeayo/open-matchday) for 2026/27 (daily, 00:00 UTC) + [Club-Football-Match-Data](https://github.com/xgabora/Club-Football-Match-Data) (football-data.co.uk) for 2024/25 and 2025/26 | Goals, shots, shots on target, fouls, corners, cards, half-time scores, goal minutes, corners by half |
+
+open-matchday is free for non-commercial use with attribution; the screener footer links every source.
+For the four other leagues the screener drops xG, possession, passes, tackles,
+PPDA, field tilt and expected points, and the models predict goals, shots, shots on
+target, corners, fouls and cards.
+
+Season 2026/27 team profiles, per-match stat predictions and an interactive screener.
+Data comes from [FPL Core Insights](https://github.com/olbauday/FPL-Core-Insights),
+an open dataset of Premier League team match stats that refreshes twice a day
+(07:30 and 17:30 UTC). Its author asks for a link back when the data is reused,
+which the screener footer includes.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+./run_all.sh                                   # fetch, build, train, profile (~1 minute)
+python3 -m http.server -d screener 8000        # open http://localhost:8000
+python3 src/model.py laliga                    # one league: epl, laliga, bundesliga, seriea, ligue1
+```
+
+## Phone app
+
+`app/` is the screener as an installable web app (built by `src/build_app.py`): it gets
+a home-screen icon, opens full screen without browser bars, and keeps the last data
+for offline use.
+
+Hosting on GitHub Pages (free, refreshes itself twice a day):
+1. Create a public GitHub repository and push this folder to its `main` branch.
+2. In the repository, open Settings > Pages and set Source to "GitHub Actions".
+3. The workflow in `.github/workflows/refresh.yml` runs on that push, then at 08:15 and
+   18:15 UTC every day. The app is at `https://<user>.github.io/<repo>/`.
+
+Install on a phone:
+- **iPhone:** open the link in Safari, tap Share, then "Add to Home Screen".
+- **Android:** open the link in Chrome, tap the menu (three dots), then "Install app"
+  (or "Add to Home screen").
+
+## What each step does
+
+| Script | Output | Notes |
+|---|---|---|
+| `src/fetch_data.py` | `data/raw/<season>/` | 2024/25, 2025/26 and 2026/27 league matches plus upcoming fixtures |
+| `src/build_dataset.py` | `data/processed/teams.csv`, `matches.csv`, `team_matches.csv`, `fixtures.csv` | Clean tables, one row per team per match in `team_matches.csv` |
+| `src/model.py` | `output/model_report.json`, `predictions.csv`, `matchup_matrix.json`, `elo.json` | Trains and evaluates the models, predicts the next two gameweeks |
+| `src/profiles.py` | `output/team_profiles.csv`, `screener_data.json` | Season profiles, home/away and opponent-tier splits, head-to-head records |
+| `src/value_bets.py ODDS.json` | `output/value_bets.csv`, `value_bets.json` | Optional: model vs bookmaker prices (see below) |
+| `src/build_league.py` | `data/processed/<league>/…`, `data/processed/epl_timing.csv` | Same tables for the other four leagues (team names mapped in `src/leagues.py`) |
+| `screener/index.html` | | Static page reading `screener/data/<league>.json` |
+| `src/build_app.py` | `app/` | Installable phone app: page + manifest + icons + offline service worker + data |
+
+Other leagues write to `output/<league>/`; the Premier League stays in `output/`.
+
+## KPIs (Team and KPIs tabs, `output/team_kpis.csv`)
+
+- **Attack:** xG per match, goals minus xG, xG per shot, shot conversion, shots on target %, big chances and big-chance conversion.
+- **Defence:** xG against, goals minus xG against, keeper goals prevented (xG on target faced minus goals), clean sheet %.
+- **Pressing:** PPDA (approximate: opponent own-half passes per tackle won, interception or foul, since the data has no pitch zones), ball recoveries, field tilt.
+- **Control:** possession, pass accuracy, final-third passes, chances created.
+- **Luck and schedule:** expected points from xG, points minus xPts, opponent-adjusted xG difference, average Elo of opponents played and of the next five.
+- **Discipline:** fouls, cards, fouls won.
+- **Form:** rolling 5 and 10-match xG for/against and points, Elo history, and a hot/cold trend (last-5 xG difference vs season).
+- **Hit rates:** win, over 1.5/2.5/3.5 goals, both teams score, team scores, clean sheet, 10+ corners, team 5+ corners, 4+ cards, team 2+ cards, for all/home/away/last 10.
+
+- **Timing (all leagues):** goals and corners per match in each half (for and against), and goals per 15-minute period in a team's matches.
+
+Not possible with this data: referee profiles (no referee names), leading/level/trailing
+splits (goal minutes don't say which team scored, except in the Bundesliga), and high
+turnovers (no pitch locations).
+Recoveries, final-third passes, chances created and fouls won are summed from player
+match stats, so they cover this season only.
+
+## Models
+
+Features are built only from matches before kickoff: each team's exponentially
+weighted averages (about a 6.5-match half-life) of what it produced and conceded
+for 12 stats, the opponent's same averages, home advantage, and a results-based
+Elo rating carried across seasons.
+
+- **Goals, corners, fouls, tackles won, yellow cards, cards, shots on target:**
+  Poisson GLM, Poisson gradient boosting or the average of both, whichever had the
+  lowest Poisson deviance on a 2025/26 hold-out (the blend won for every stat). A negative binomial spread fitted to hold-out errors turns
+  expected values into over/under probabilities.
+- **Possession:** ridge regression, normalised so both teams add up to 100.
+- **Total passes:** Poisson GLM that takes possession as an input, so
+  `passes = exp(a + b * possession)` per team per fixture (`*_passes_curve_a/b`
+  in `predictions.csv`).
+- **Result, BTTS, total goals:** independent Poisson goals from the goals model.
+
+Accuracy on the 2026/27 matches so far (trained on earlier seasons only, average
+miss per team per match) is in `output/model_report.json` and on the screener's
+Model tab. The models beat a team-average baseline on every stat. Win/draw/loss
+probabilities score a log-loss of 1.018 vs 1.073 from base rates alone.
+
+## Joining with bookmaker odds
+
+- `data/processed/teams.csv` has a stable `team_key` (for example `manchester-united`)
+  and an `aliases` column (pipe-separated: `Manchester United|Man Utd|Man United|...`)
+  for mapping bookmaker team names.
+- Every match and fixture has `match_key = <YYYY-MM-DD UTC>_<home team_key>_<away team_key>`,
+  for example `2026-11-29_arsenal_manchester-city`.
+- `output/predictions.csv` has model probabilities for common markets: 1X2, BTTS,
+  team and match totals over/under for goals, corners, cards, fouls, tackles and
+  shots on target (columns `p_total_corners_over_9.5`, `p_home_cards_over_1.5`, and so on).
+
+## Value bets
+
+`python3 src/value_bets.py odds.json` reads odds in the odds-api.io format the
+arbitrage tool uses (`/mnt/project-files/arbitrage`, `--save-raw` output). It maps
+bookmaker team names through `teams.csv` aliases, takes the best price per outcome,
+and computes edge = P(win) x odds + P(refund) - 1. Then rerun `src/profiles.py` and
+copy `output/screener_data.json` to `screener/` to show them on the Value bets tab.
+Markets: 1X2, BTTS, Draw No Bet, goal handicap (Spread), total and team goals,
+corners (2-way and 3-way), cards. Quarter lines and booking-point lines are skipped.
+Without odds, the tab has a manual checker: type a price, see the edge.
+
+## Limits
+
+- Single-match stats are noisy, so per-match errors stay large even when the
+  model beats the baselines. Over many matches the edge is what counts.
+- Promoted clubs (Coventry, Hull, Ipswich) have only this season's matches, so
+  their estimates move more from week to week.
+- Head-to-head records go back to 2024/25, so most pairs have two to five meetings.

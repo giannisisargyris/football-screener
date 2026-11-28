@@ -1,0 +1,7 @@
+__pycache__/
+data/raw/
+output/
+app/*
+!app/icons/
+screener/data/
+data/processed/

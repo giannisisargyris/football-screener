@@ -1,0 +1,47 @@
+# Rebuilds every league's data, retrains the models and publishes the phone app to GitHub Pages.
+# Runs twice a day (after the data sources update) and on every push to main.
+# One-time setup: repository Settings > Pages > Source: "GitHub Actions".
+name: Refresh data and deploy app
+
+on:
+  schedule:
+    - cron: "15 8 * * *"
+    - cron: "15 18 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: ./run_all.sh
+      - run: python3 src/build_app.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
