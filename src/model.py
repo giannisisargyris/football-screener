@@ -35,6 +35,8 @@ from sklearn.metrics import mean_poisson_deviance
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from match_models import MatchModels, markets_from_matrix, top_scores
+
 warnings.filterwarnings("ignore", category=UserWarning)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -369,6 +371,24 @@ def markets(h: dict, a: dict, alpha: dict) -> dict:
     return {k: round(v, 4) for k, v in out.items()}
 
 
+GRID = 8  # score grid sent to the app: 0..7 goals per side
+
+
+def match_block(mm: MatchModels, Ff: pd.DataFrame, h: dict, a: dict) -> tuple[dict, dict]:
+    """Blend markets + per-model summaries + score grid for one fixture."""
+    mats = mm.predict(Ff.team.iloc[0], Ff.team.iloc[1], float(Ff.t_elo.iloc[0]), float(Ff.t_elo.iloc[1]),
+                      (h["goals"], a["goals"]))
+    blend = markets_from_matrix(mats["blend"])
+    models = {}
+    for m, M in mats.items():
+        k = markets_from_matrix(M)
+        models[m] = [round(k[x], 2) for x in ("p_home_win", "p_draw", "p_away_win", "p_total_goals_over_2.5",
+                                              "p_btts", "xg_home", "xg_away")]
+    extra = {"models": models, "top_scores": top_scores(mats["blend"]),
+             "grid": np.rint(mats["blend"][:GRID, :GRID] * 1e4).astype(int).tolist()}
+    return blend, extra
+
+
 def main(league: str = "epl") -> None:
     configure(league)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -382,6 +402,17 @@ def main(league: str = "epl") -> None:
         columns={"t_elo": "elo_pre", "o_elo": "opp_elo_pre"}).to_csv(OUT / "match_elo.csv", index=False)
     sm = StatModels()
     sm.fit_eval(F)
+    # match outcome models: walk-forward back-test, blend weights, then live fits
+    X = sm.features
+    ok = F[(F.t_n_prior >= 3) & (F.o_n_prior >= 3)]
+    val_train = ok[(ok.season < "2025-2026") | ((ok.season == "2025-2026") & (ok.kickoff_time < "2026-01-01"))]
+    val_mask = (F.kickoff_time >= "2026-01-01") & (F.season < CURRENT_SEASON)
+    gm = make_model(sm.kind["goals"], "goals").fit(val_train[X], val_train.goals)
+    val_pred = pd.Series(gm.predict(F.loc[val_mask, X]), index=F.index[val_mask])
+    test_pred = pd.Series(sm.test_pred["goals"], index=F.index[F.season == CURRENT_SEASON])
+    mm = MatchModels(RICH)
+    sm.report["match_models"] = mm.backtest(F, val_pred, test_pred, CURRENT_SEASON)
+    mm.fit_live(F)
     (OUT / "model_report.json").write_text(json.dumps(sm.report, indent=2))
 
     # upcoming fixtures: everything kicking off in the next 9 days (about two rounds)
@@ -391,7 +422,8 @@ def main(league: str = "epl") -> None:
     gws = sorted(upcoming.gameweek.unique())
     rows = []
     for fx in upcoming.itertuples():
-        h, a = sm.predict_fixture(fixture_features(fx.home_key, fx.away_key, states))
+        Ff = fixture_features(fx.home_key, fx.away_key, states)
+        h, a = sm.predict_fixture(Ff)
         r = {"match_key": fx.match_key, "gameweek": fx.gameweek, "kickoff_time": fx.kickoff_time,
              "home_key": fx.home_key, "away_key": fx.away_key, "home_name": fx.home_name, "away_name": fx.away_name}
         for side, d in (("home", h), ("away", a)):
@@ -400,6 +432,13 @@ def main(league: str = "epl") -> None:
             if RICH:
                 r[f"{side}_passes_curve_a"], r[f"{side}_passes_curve_b"] = d["passes_curve"]["a"], d["passes_curve"]["b"]
         r.update(markets(h, a, sm.alpha))
+        blend, extra = match_block(mm, Ff, h, a)
+        r.update({k: round(v, 4) for k, v in blend.items()})
+        for m, v in extra["models"].items():
+            for name, x in zip(("home_win", "draw", "away_win", "over_2.5", "btts", "xg_home", "xg_away"), v):
+                r[f"m_{m}_{name}"] = x
+        r["top_scores"] = json.dumps(extra["top_scores"])
+        r["score_grid"] = json.dumps(extra["grid"])
         rows.append(r)
     pd.DataFrame(rows).to_csv(OUT / "predictions.csv", index=False)
 
@@ -410,14 +449,18 @@ def main(league: str = "epl") -> None:
         for ak in cur:
             if hk == ak:
                 continue
-            h, a = sm.predict_fixture(fixture_features(hk, ak, states))
+            Ff = fixture_features(hk, ak, states)
+            h, a = sm.predict_fixture(Ff)
             mk = markets(h, a, sm.alpha)
+            blend, extra = match_block(mm, Ff, h, a)
+            mk.update(blend)
             matrix[f"{hk}|{ak}"] = {
                 "home": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in h.items() if k not in ("team",)},
                 "away": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in a.items() if k not in ("team",)},
-                "p": {k: mk[k] for k in ("p_home_win", "p_draw", "p_away_win", "p_btts",
+                "p": {k: round(mk[k], 4) for k in ("p_home_win", "p_draw", "p_away_win", "p_btts",
                                          "p_total_goals_over_2.5", "p_total_corners_over_9.5",
                                          "p_total_cards_over_3.5")},
+                **extra,
             }
     (OUT / "matchup_matrix.json").write_text(json.dumps(matrix))
     elo = {k: round(s.elo, 1) for k, s in states.items()}

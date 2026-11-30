@@ -75,6 +75,16 @@ class FixtureDist:
             self.pmf[stat] = {"home": h, "away": w, "total": np.convolve(h, w)}
         gh, ga = self.pmf["goals"]["home"][:16], self.pmf["goals"]["away"][:16]
         self.joint = np.outer(gh, ga) / np.outer(gh, ga).sum()
+        grid = row.get("score_grid")
+        if isinstance(grid, str) and grid.startswith("["):
+            # blended score matrix from the match models (Dixon-Coles corrected): use it for every goal market
+            g = np.array(json.loads(grid), dtype=float)
+            g /= g.sum()
+            self.joint = np.zeros((16, 16))
+            self.joint[:g.shape[0], :g.shape[1]] = g
+            gh, ga = self.joint.sum(1), self.joint.sum(0)
+            tot = np.bincount(np.add.outer(np.arange(16), np.arange(16)).ravel(), weights=self.joint.ravel())
+            self.pmf["goals"] = {"home": gh, "away": ga, "total": tot}
         diff = np.subtract.outer(np.arange(16), np.arange(16))
         self.diff_p = {d: float(self.joint[diff == d].sum()) for d in range(-15, 16)}
 
@@ -85,7 +95,7 @@ class FixtureDist:
             return [("home", P(lambda d: d > 0), 0), ("draw", P(lambda d: d == 0), 0), ("away", P(lambda d: d < 0), 0)]
         if market == "Both Teams To Score":
             g = self.pmf["goals"]
-            yes = (1 - g["home"][0]) * (1 - g["away"][0])
+            yes = float(self.joint[1:, 1:].sum())
             return [("yes", yes, 0), ("no", 1 - yes, 0)]
         if market == "Draw No Bet":
             dr = P(lambda d: d == 0)
@@ -140,7 +150,8 @@ def main() -> None:
             mm = matrix[f"{hk}|{ak}"]
             fx = pd.Series({"match_key": f"{str(ev.get('date', ''))[:10]}_{hk}_{ak}", "kickoff_time": ev.get("date"),
                             "home_name": names[hk], "away_name": names[ak],
-                            **{f"{side}_{s}": mm[side][s] for side in ("home", "away") for s in ("goals", "corners", "cards")}})
+                            **{f"{side}_{s}": mm[side][s] for side in ("home", "away") for s in ("goals", "corners", "cards")},
+                            "score_grid": json.dumps(mm["grid"]) if "grid" in mm else None})
         else:
             unmatched.append(f"{ev.get('home')} v {ev.get('away')}")
             continue

@@ -94,7 +94,29 @@ Elo rating carried across seasons.
 - **Total passes:** Poisson GLM that takes possession as an input, so
   `passes = exp(a + b * possession)` per team per fixture (`*_passes_curve_a/b`
   in `predictions.csv`).
-- **Result, BTTS, total goals:** independent Poisson goals from the goals model.
+- **Result, BTTS, total goals and every other goal market:** a blend of four match
+  models (`src/match_models.py`), each giving a full score matrix with the Dixon-Coles
+  low-score correction:
+  - *Stats model*: expected goals from the goals model above.
+  - *Dixon-Coles*: attack and defence strength per club plus home advantage, fitted on
+    goals by weighted Poisson likelihood (240-day half-life, light shrinkage for promoted clubs).
+  - *xG model* (Premier League): the same strength model fitted on xG. Other leagues fit it on
+    shots on target times the league's goals per shot on target (*Shots model*).
+  - *Elo*: expected goals from the pre-match Elo gap (Poisson regression).
+  - *Blend*: weighted average of the four score matrices. Weights minimise 1X2 + over 2.5
+    log-loss on the second half of 2025/26 (walk-forward), then are shrunk halfway to equal.
+
+  All markets come from the blended matrix, so they agree with each other: 1X2, double
+  chance, draw no bet, handicap ±1.5/2.5, total goals 0.5 to 5.5, team goals, BTTS,
+  BTTS and over 2.5, clean sheet, win to nil, exact total goals and correct score
+  (`top_scores` and an 8x8 `score_grid` in `predictions.csv`; `m_<model>_*` columns hold
+  each model's own 1X2, over 2.5, BTTS and expected goals). `value_bets.py` prices goal
+  markets from the same grid.
+
+  Back-test (`match_models` in `model_report.json`, Model tab): walk forward one week at a
+  time over the current season, refitting before each week. Every model beats base rates;
+  which single model is best changes by league, and the blend is never far from the best,
+  which is why it's the default.
 
 Accuracy on the 2026/27 matches so far (trained on earlier seasons only, average
 miss per team per match) is in `output/model_report.json` and on the screener's
