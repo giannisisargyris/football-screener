@@ -212,6 +212,27 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const fmt = (v, d = 1) => v == null || isNaN(v) ? "–" : Number(v).toFixed(d);
 const sgn = (v, d = 1) => v == null || isNaN(v) ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(d);
 const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+const MODEL_LAB = { stats: "Stats model", dixon_coles: "Dixon-Coles", xg: "xG model", shots: "Shots model", elo: "Elo", blend: "Blend" };
+const MODEL_HELP = {
+  stats: "Gradient boosting + Poisson GLM on 12 rolling team stats and Elo",
+  dixon_coles: "Attack and defence strength per club from goals, recent matches weighted more, low-score correction",
+  xg: "Same strength model fitted on xG instead of goals, so lucky or unlucky finishing counts less",
+  shots: "Same strength model fitted on shots on target (this league has no xG), so finishing luck counts less",
+  elo: "Expected goals from the pre-match Elo rating gap",
+  blend: "Weighted average of the four, weights fitted on 2025/26 matches" };
+/* every goal market from a score grid (rows = home goals, cols = away goals, in 1/10000) */
+function gridMarkets(grid) {
+  let T = 0; grid.forEach(r => r.forEach(v => T += v));
+  const P = f => { let s = 0; grid.forEach((r, i) => r.forEach((v, j) => { if (f(i, j)) s += v; })); return s / T; };
+  const m = { home: P((i, j) => i > j), draw: P((i, j) => i === j), away: P((i, j) => i < j), btts: P((i, j) => i > 0 && j > 0) };
+  m.dnbHome = m.home / (m.home + m.away); m.dnbAway = 1 - m.dnbHome;
+  m.over = ln => P((i, j) => i + j > ln); m.hOver = ln => P(i => i > ln); m.aOver = ln => P((i, j) => j > ln);
+  m.hcs = P((i, j) => j === 0); m.acs = P(i => i === 0); m.hwtn = P((i, j) => i > 0 && j === 0); m.awtn = P((i, j) => j > 0 && i === 0);
+  m.hBy2 = P((i, j) => i - j >= 2); m.aBy2 = P((i, j) => j - i >= 2); m.bttsO25 = P((i, j) => i > 0 && j > 0 && i + j > 2);
+  m.cell = (i, j) => (grid[i]?.[j] ?? 0) / T;
+  return m;
+}
+const topScores = f => { try { return typeof f === "string" ? JSON.parse(f) : f || []; } catch { return []; } };
 let D = null;
 const SEASON = () => D.season.slice(0, 4) + "/" + D.season.slice(7);
 const state = { league: "epl", team: "arsenal", home: "arsenal", away: "chelsea", split: "season", side: "for", sortKey: "points", sortDir: -1,
@@ -556,6 +577,7 @@ function viewMatchup() {
         <span class="chip">Over 9.5 corners <b>${pct(P["p_total_corners_over_9.5"])}</b></span>
         <span class="chip">Over 3.5 cards <b>${pct(P["p_total_cards_over_3.5"])}</b></span>
       </div>
+      ${m.top_scores ? `<div><h3>Most likely scores</h3><div class="chips" style="margin-top:8px">${m.top_scores.map(([x, y, p]) => `<span class="chip">${x}-${y} <b>${pct(p)}</b></span>`).join("")}</div></div>` : ""}
       ${m.home.passes_curve ? `<div><h3>Passes by possession</h3>
         <p class="note">Drag to set ${esc(short(h))}'s share of the ball. ${esc(short(a))} gets the rest.</p>
         <label class="ctl" for="possSlider" style="margin-top:8px">${esc(short(h))} possession: <span class="num" id="possVal"></span></label>
@@ -564,6 +586,7 @@ function viewMatchup() {
       </div>` : ""}
     </div>
   </div>
+  ${m.models ? matchupModels(m, h, a) : ""}
   <div class="panel scroll"><h3>Tale of the tape (${SEASON()})</h3><table><thead><tr><th class="l">KPI</th><th>${esc(short(h))}</th><th>${esc(short(a))}</th></tr></thead>
     <tbody>${cmp.map(([l, x, y, d]) => `<tr><td class="l">${l}</td><td class="num">${d < 0 ? (x ?? "–") : fmt(x, d)}</td><td class="num">${d < 0 ? (y ?? "–") : fmt(y, d)}</td></tr>`).join("")}
     <tr><td class="l">Form</td><td>${formPills(Th.form)}</td><td>${formPills(Ta.form)}</td></tr>
@@ -586,18 +609,56 @@ function viewMatchup() {
   $("#swap").onclick = () => { [state.home, state.away] = [state.away, state.home]; save(); viewMatchup(); };
 }
 
+function matchupModels(m, h, a) {
+  const G = gridMarkets(m.grid), H = esc(short(h)), A = esc(short(a)), N = Math.min(6, m.grid.length);
+  const order = ["blend", ...Object.keys(m.models).filter(k => k !== "blend")];
+  const mx = Math.max(...m.grid.slice(0, N).flatMap(r => r.slice(0, N))) || 1;
+  const rows = [
+    ["Double chance", `${H} or draw`, G.home + G.draw, `${A} or draw`, G.away + G.draw],
+    ["Draw no bet", H, G.dnbHome, A, G.dnbAway],
+    ["Handicap −1.5", `${H} by 2+`, G.hBy2, `${A} by 2+`, G.aBy2],
+    ...[0.5, 1.5, 2.5, 3.5, 4.5].map(l => [`Total goals ${l}`, "Over", G.over(l), "Under", 1 - G.over(l)]),
+    ["Both teams score", "Yes", G.btts, "No", 1 - G.btts],
+    ["Both score & over 2.5", "Yes", G.bttsO25, "No", 1 - G.bttsO25],
+    ...[0.5, 1.5, 2.5].map(l => [`Team goals over ${l}`, H, G.hOver(l), A, G.aOver(l)]),
+    ["Clean sheet", H, G.hcs, A, G.acs],
+    ["Win to nil", H, G.hwtn, A, G.awtn]];
+  return `<div class="grid2">
+    <div class="panel scroll"><h3>Model by model</h3>
+      <p class="note">Each model's own forecast. The blend is what the rest of the app shows. The goals in "What the model expects" come from the stats model. See the Model tab for how each one scores on matches it hadn't seen.</p>
+      <table style="margin-top:8px"><thead><tr><th class="l">Model</th><th>${H}</th><th>Draw</th><th>${A}</th><th>O2.5</th><th>BTTS</th><th>Exp. goals</th></tr></thead><tbody>
+      ${order.map(k => { const v = m.models[k]; return `<tr${k === "blend" ? ' style="font-weight:700"' : ""}><td class="l" title="${esc(MODEL_HELP[k] || "")}">${MODEL_LAB[k] || k}</td>
+        <td class="num">${pct(v[0])}</td><td class="num">${pct(v[1])}</td><td class="num">${pct(v[2])}</td><td class="num">${pct(v[3])}</td><td class="num">${pct(v[4])}</td><td class="num">${fmt(v[5], 1)}–${fmt(v[6], 1)}</td></tr>`; }).join("")}
+      </tbody></table>
+      <h3 style="margin-top:16px">Correct score</h3>
+      <p class="note">${H} goals down the side, ${A} goals across the top.</p>
+      <table class="heat" style="margin-top:8px"><thead><tr><th></th>${[...Array(N).keys()].map(j => `<th>${j}</th>`).join("")}</tr></thead><tbody>
+      ${[...Array(N).keys()].map(i => `<tr><th>${i}</th>${[...Array(N).keys()].map(j => { const v = m.grid[i][j];
+        return `<td class="cell" style="background:color-mix(in srgb, var(${i > j ? "--for" : i < j ? "--against" : "--draw"}) ${Math.round(v / mx * 70)}%, var(--surface))">${(v / 100).toFixed(v >= 1000 ? 0 : 1)}%</td>`; }).join("")}</tr>`).join("")}
+      </tbody></table>
+    </div>
+    <div class="panel scroll"><h3>Goal markets (blend)</h3>
+      <table style="margin-top:8px"><thead><tr><th class="l">Market</th><th class="l">Pick</th><th>Chance</th><th>Fair odds</th></tr></thead><tbody>
+      ${rows.map(([lab, x, px, y, py]) => `<tr><td class="l" rowspan="2" style="vertical-align:top">${lab}</td><td class="l">${x}</td><td class="num"><b>${pct(px)}</b></td><td class="num">${fmt(1 / px, 2)}</td></tr>
+        <tr><td class="l">${y}</td><td class="num"><b>${pct(py)}</b></td><td class="num">${fmt(1 / py, 2)}</td></tr>`).join("")}
+      </tbody></table>
+      <p class="note" style="margin-top:8px">Fair odds = 1 ÷ chance, with no bookmaker margin. A price above fair odds is value if the model is right.</p>
+    </div>
+  </div>`;
+}
+
 /* ---------- Fixtures ---------- */
 const when = t => { const d = new Date(String(t).replace(" ", "T")); return isNaN(d) ? String(t).slice(0, 16) : d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
 function viewFixtures() {
   const fx = D.fixtures.slice().sort((x, y) => x.kickoff_time.localeCompare(y.kickoff_time));
   const byGw = {}; fx.forEach(f => (byGw[f.gameweek] ||= []).push(f));
   $("#view").innerHTML = `<h2>Next fixtures</h2>
-  <p class="note">The model's expectations for every match in the next nine days. Times are in your time zone.</p>
+  <p class="note">The model's expectations for every match in the next nine days. Win, draw, goals and both-teams-score chances come from the blend of four match models, and the last two chips are the most likely scores. Times are in your time zone.</p>
   ${Object.entries(byGw).map(([gw, list]) => `<div class="panel"><h3>Gameweek ${gw}</h3>
     ${list.map(f => `<div class="fx"><div class="when">${esc(when(f.kickoff_time))}</div>
       <div class="teams"><span class="row" style="gap:8px">${badge(f.home_key)}${esc(f.home_name)} <span class="note">v</span> ${badge(f.away_key)}${esc(f.away_name)}</span>
         <span class="mini">Goals ${fmt(f.home_goals, 2)}–${fmt(f.away_goals, 2)}${f.home_possession != null ? ` · Poss ${fmt(f.home_possession, 0)}–${fmt(f.away_possession, 0)}` : ""} · Corners ${fmt(f.home_corners, 1)}–${fmt(f.away_corners, 1)} · Cards ${fmt(f.home_cards, 1)}–${fmt(f.away_cards, 1)} · SoT ${fmt(f.home_shots_on_target, 1)}–${fmt(f.away_shots_on_target, 1)}</span>
-        <span class="chips"><span class="chip">1 <b>${pct(f.p_home_win)}</b></span><span class="chip">X <b>${pct(f.p_draw)}</b></span><span class="chip">2 <b>${pct(f.p_away_win)}</b></span><span class="chip">O2.5 <b>${pct(f["p_total_goals_over_2.5"])}</b></span><span class="chip">BTTS <b>${pct(f.p_btts)}</b></span><span class="chip">O9.5 corners <b>${pct(f["p_total_corners_over_9.5"])}</b></span></span></div>
+        <span class="chips"><span class="chip">1 <b>${pct(f.p_home_win)}</b></span><span class="chip">X <b>${pct(f.p_draw)}</b></span><span class="chip">2 <b>${pct(f.p_away_win)}</b></span><span class="chip">O2.5 <b>${pct(f["p_total_goals_over_2.5"])}</b></span><span class="chip">BTTS <b>${pct(f.p_btts)}</b></span><span class="chip">O9.5 corners <b>${pct(f["p_total_corners_over_9.5"])}</b></span>${topScores(f.top_scores).slice(0, 2).map(([x, y, p]) => `<span class="chip">${x}-${y} <b>${pct(p)}</b></span>`).join("")}</span></div>
       <div class="row"><button class="btn ghost" data-h="${f.home_key}" data-a="${f.away_key}" type="button">Matchup</button><button class="btn" data-v="${f.match_key}" type="button">Odds check</button></div></div>`).join("")}</div>`).join("")}`;
   $("#view").onclick = e => {
     const b = e.target.closest("[data-h]"); if (b) { state.home = b.dataset.h; state.away = b.dataset.a; save(); location.hash = "matchup"; return; }
@@ -611,8 +672,15 @@ function marketsFor(f) {
   const n = k => f[k] == null ? null : 1 - f[k];
   return [
     ["Home win", p("p_home_win")], ["Draw", p("p_draw")], ["Away win", p("p_away_win")],
+    [`${f.home_name} or draw`, p("p_home_or_draw")], [`${f.away_name} or draw`, p("p_away_or_draw")], ["Home or away (no draw)", p("p_home_or_away")],
+    [`${f.home_name} draw no bet`, p("p_dnb_home")], [`${f.away_name} draw no bet`, p("p_dnb_away")],
+    [`${f.home_name} −1.5`, p("p_home_minus_1.5")], [`${f.away_name} +1.5`, n("p_home_minus_1.5")], [`${f.away_name} −1.5`, p("p_away_minus_1.5")], [`${f.home_name} +1.5`, n("p_away_minus_1.5")],
     ["Both teams score: yes", p("p_btts")], ["Both teams score: no", n("p_btts")],
-    ["Over 1.5 goals", p("p_total_goals_over_1.5")], ["Over 2.5 goals", p("p_total_goals_over_2.5")], ["Under 2.5 goals", n("p_total_goals_over_2.5")], ["Over 3.5 goals", p("p_total_goals_over_3.5")],
+    ["Over 1.5 goals", p("p_total_goals_over_1.5")], ["Over 2.5 goals", p("p_total_goals_over_2.5")], ["Under 2.5 goals", n("p_total_goals_over_2.5")], ["Over 3.5 goals", p("p_total_goals_over_3.5")], ["Under 3.5 goals", n("p_total_goals_over_3.5")], ["Over 4.5 goals", p("p_total_goals_over_4.5")], ["Under 1.5 goals", n("p_total_goals_over_1.5")],
+    ["Both score and over 2.5", p("p_btts_and_over_2.5")],
+    [`${f.home_name} over 0.5 goals`, p("p_home_goals_over_0.5")], [`${f.home_name} over 1.5 goals`, p("p_home_goals_over_1.5")], [`${f.away_name} over 0.5 goals`, p("p_away_goals_over_0.5")], [`${f.away_name} over 1.5 goals`, p("p_away_goals_over_1.5")],
+    [`${f.home_name} clean sheet`, p("p_home_clean_sheet")], [`${f.away_name} clean sheet`, p("p_away_clean_sheet")], [`${f.home_name} win to nil`, p("p_home_win_to_nil")], [`${f.away_name} win to nil`, p("p_away_win_to_nil")],
+    ...topScores(f.top_scores).map(([x, y, q]) => [`Correct score ${x}-${y}`, q]),
     ["Over 8.5 corners", p("p_total_corners_over_8.5")], ["Over 9.5 corners", p("p_total_corners_over_9.5")], ["Under 9.5 corners", n("p_total_corners_over_9.5")], ["Over 10.5 corners", p("p_total_corners_over_10.5")],
     ["Over 3.5 cards", p("p_total_cards_over_3.5")], ["Under 3.5 cards", n("p_total_cards_over_3.5")], ["Over 4.5 cards", p("p_total_cards_over_4.5")],
     [`${f.home_name} over 4.5 corners`, p("p_home_corners_over_4.5")], [`${f.away_name} over 4.5 corners`, p("p_away_corners_over_4.5")],
@@ -667,8 +735,27 @@ function viewModel() {
       ${pr ? `<tr><td class="l">Total passes</td><td class="l">Poisson GLM using possession</td><td class="num">${fmt(pr.test_mean_actual, 0)}</td><td class="num"><b>${fmt(pr.test_mae_given_predicted_possession, 0)}</b></td><td class="num">${fmt(pr.baseline_team_average_mae, 0)}</td><td class="num">–</td>
         <td class="l"><span class="chip good">${sgn((1 - pr.test_mae_given_predicted_possession / pr.baseline_team_average_mae) * 100, 1)}%</span></td></tr>` : ""}
     </tbody></table></div>
-  ${rx ? `<div class="tiles"><div class="tile"><div class="v">${fmt(rx.log_loss, 3)}</div><div class="k">Win/draw/loss log-loss (lower is better)</div></div><div class="tile"><div class="v">${fmt(rx.base_rate_log_loss, 3)}</div><div class="k">Log-loss from base rates only</div></div></div>` : ""}
+  ${R.match_models ? matchModelsPanel(R.match_models) : ""}
+  ${rx && !R.match_models ? `<div class="tiles"><div class="tile"><div class="v">${fmt(rx.log_loss, 3)}</div><div class="k">Win/draw/loss log-loss (lower is better)</div></div><div class="tile"><div class="v">${fmt(rx.base_rate_log_loss, 3)}</div><div class="k">Log-loss from base rates only</div></div></div>` : ""}
   <p class="note">${pr ? `When the real possession figure is known, the passes model misses by about ${fmt(pr.test_mae_given_actual_possession, 0)} passes instead of ${fmt(pr.test_mae_given_predicted_possession, 0)}. That's why the matchup slider lets you set possession yourself. ` : ""}Single-match stats are noisy, so even a good model misses a fair amount on any one game.</p>`;
+}
+
+function matchModelsPanel(M) {
+  const T = M.test, names = [...Object.keys(M.weights), "blend"], best = k => Math.min(...names.map(n => T[n]?.[k] ?? 9));
+  const cellv = (n, k, d = 3) => { const v = T[n]?.[k]; return `<td class="num">${v === best(k) ? `<b style="color:var(--win)">${fmt(v, d)}</b>` : fmt(v, d)}</td>`; };
+  return `<h2 style="margin-top:24px">Match outcome models</h2>
+  <p class="note">Four ways to turn past matches into a probability for every score, plus a blend. Each was scored on the ${M.test_matches} league matches of ${SEASON()} so far, walking forward one week at a time: refitted on everything before the week, then asked about the week's matches. Lower is better for every score; the best in each column is green.</p>
+  <div class="panel scroll"><table>
+    <thead><tr><th class="l">Model</th><th class="l">How it works</th><th>Blend weight</th><th>1X2 log-loss</th><th>RPS</th><th>Picked winner</th><th>Over 2.5 log-loss</th><th>BTTS log-loss</th></tr></thead>
+    <tbody>${names.map(n => `<tr${n === "blend" ? ' style="font-weight:700"' : ""}><td class="l">${MODEL_LAB[n]}</td><td class="l note" style="white-space:normal;min-width:220px">${esc(MODEL_HELP[n])}</td>
+      <td class="num">${n === "blend" ? "–" : pct(M.weights[n])}</td>${cellv(n, "log_loss")}${cellv(n, "rps")}<td class="num">${pct(T[n].accuracy)}</td>${cellv(n, "over25_log_loss")}${cellv(n, "btts_log_loss")}</tr>`).join("")}
+    <tr><td class="l">Base rates</td><td class="l note" style="white-space:normal">Same league-average chances for every match (the bar to beat)</td><td class="num">–</td>
+      <td class="num">${fmt(T.base_rates.log_loss, 3)}</td><td class="num">${fmt(T.base_rates.rps, 3)}</td><td class="num">${pct(T.base_rates.accuracy)}</td><td class="num">${fmt(T.base_rates.over25_log_loss, 3)}</td><td class="num">${fmt(T.base_rates.btts_log_loss, 3)}</td></tr>
+    </tbody></table></div>
+  <p class="note">Log-loss punishes confident wrong calls. RPS (ranked probability score) also gives credit for being close: calling a draw when the home side wins is less wrong than calling an away win. "Picked winner" is how often the most likely outcome happened. With about ${M.test_matches} matches, differences under about 0.02 are within noise, which is why the blend keeps every model in.</p>
+  ${M.calibration?.length ? `<div class="panel scroll"><h3>Is the blend honest?</h3><p class="note">All home, draw and away chances the blend gave this season, grouped by size, against how often that outcome happened. Close numbers mean the percentages can be taken at face value.</p>
+    <table style="margin-top:8px"><thead><tr><th class="l">Chance given</th><th>Outcomes</th><th>Average chance</th><th>Happened</th></tr></thead><tbody>
+    ${M.calibration.map(c => `<tr><td class="l">${c.band}</td><td class="num">${c.n}</td><td class="num">${pct(c.predicted)}</td><td class="num">${pct(c.actual)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
 }
 
 const cache = {};
