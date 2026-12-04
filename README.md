@@ -1,5 +1,8 @@
 # Football team profiles, stat predictions and screener
 
+> **EuroLeague basketball** lives in [`basketball/`](basketball/README.md): same screener and
+> phone app, published at `<pages-url>/euroleague/` by the same workflow.
+
 Five leagues: Premier League, La Liga, Bundesliga, Serie A and Ligue 1, with a league
 switcher in the screener.
 
