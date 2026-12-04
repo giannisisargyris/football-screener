@@ -58,6 +58,19 @@ def to_utc(local: str) -> pd.Timestamp | None:
     return t.tz_convert("UTC")
 
 
+PSTATS = {**STAT_MAP, "Valuation": "pir", "Plusminus": "plus_minus"}
+
+
+def clean_name(n: str) -> str:
+    """'CANCAR, VLATKO' -> 'Vlatko Cancar'."""
+    n = str(n or "").strip()
+    if "," in n:
+        last, first = n.split(",", 1)
+        n = f"{first.strip()} {last.strip()}"
+    cap = lambda w: "-".join(x.capitalize() for x in w.split("-")) if w.isupper() or w.islower() else w
+    return " ".join(cap(w) for w in n.split())
+
+
 def parse_official(season: str, sched: dict[int, dict]) -> list[dict]:
     rows = []
     for f in sorted((RAW / season / "games").glob("*.json"), key=lambda p: int(p.stem)):
@@ -69,8 +82,14 @@ def parse_official(season: str, sched: dict[int, dict]) -> list[dict]:
         names = (str(h.get("TeamA", "")).strip(), str(h.get("TeamB", "")).strip())
         day = pd.to_datetime(h.get("Date"), dayfirst=True, errors="coerce")
         when = to_utc(s.get("utc") or s.get("date") or (f"{day:%Y-%m-%d} {h.get('Hour', '20:00')}" if not pd.isna(day) else ""))
-        teams = []
+        teams, players = [], []
         for i, tb in enumerate(box["Stats"][:2]):
+            for pl in tb.get("PlayersStats") or []:
+                pid = str(pl.get("Player_ID", "")).strip()
+                if not pid:
+                    continue
+                players.append({"player_id": pid, "player": clean_name(pl.get("Player")), "team": codes[i], "starter": to_int(pl.get("IsStarter")),
+                                "minutes": round(minutes(pl.get("Minutes")), 2), **{c: to_int(pl.get(k)) for k, c in PSTATS.items()}})
             tot = tb.get("totr") or {}
             st = {c: to_int(tot.get(k)) for k, c in STAT_MAP.items()}
             st["minutes"] = minutes(tot.get("Minutes")) / 5 or None
@@ -88,7 +107,7 @@ def parse_official(season: str, sched: dict[int, dict]) -> list[dict]:
             "phase": str(h.get("Phase") or s.get("phase") or "").upper(),
             "kickoff_utc": when, "home": codes[0], "away": codes[1], "home_name": names[0], "away_name": names[1],
             "home_pts": to_int(h.get("ScoreA")), "away_pts": to_int(h.get("ScoreB")),
-            "h": teams[0], "a": teams[1], "hq": qa, "aq": qb,
+            "h": teams[0], "a": teams[1], "hq": qa, "aq": qb, "players": players,
         })
     return rows
 
@@ -101,6 +120,9 @@ def parse_mirror(db: Path, have: set[tuple[str, int]]) -> list[dict]:
         if "team_code" in [r[1] for r in con.execute("pragma table_info(fact_player_game)")] else None
     pm = pm.set_index(["game_id", "team_code"])["m"] if pm is not None else None
     names = dict(con.execute("select team_code, team_name from dim_team").fetchall())
+    pnames = dict(con.execute("select player_id, player_name from dim_player").fetchall())
+    pg = pd.read_sql("select * from fact_player_game", con)
+    pg_by_game = {k: d for k, d in pg.groupby("game_id")}
     rows = []
     for r in g.itertuples():
         if (r.season_code, r.gamecode) in have:
@@ -117,6 +139,9 @@ def parse_mirror(db: Path, have: set[tuple[str, int]]) -> list[dict]:
             "kickoff_utc": to_utc(f"{r.game_date} 20:00"), "home": r.home_team, "away": r.away_team,
             "home_name": names.get(r.home_team, r.home_team), "away_name": names.get(r.away_team, r.away_team),
             "home_pts": int(r.home_pts), "away_pts": int(r.away_pts), "h": sides[0], "a": sides[1], "hq": None, "aq": None,
+            "players": [{"player_id": x.player_id, "player": clean_name(pnames.get(x.player_id, x.player_id)), "team": x.team_code,
+                         "starter": int(x.is_starter), "minutes": float(x.minutes), **{c: int(getattr(x, c)) for c in STATS + ["pir", "plus_minus"]}}
+                        for x in pg_by_game.get(r.game_id, pd.DataFrame()).itertuples()],
         })
     return rows
 
@@ -154,7 +179,7 @@ def main() -> None:
     if not rows:
         raise SystemExit("No games found: run fetch_data.py first")
 
-    games, tgs, names = [], [], {}
+    games, tgs, names, pgs = [], [], {}, []
     for r in rows:
         h, a = r["h"], r["a"]
         names[r["home"]] = r["home_name"]
@@ -177,6 +202,9 @@ def main() -> None:
                 g[f"{side}_q{i + 1}"] = q[i] if q else np.nan
         g["match_key"] = f"{g['date']}_{g['home']}_{g['away']}"
         games.append(g)
+        for pl in r.get("players") or []:
+            pgs.append({"season": g["season"], "gamecode": g["gamecode"], "date": g["date"], "kickoff_utc": g["kickoff_utc"], "match_key": g["match_key"],
+                        "opp": r["away"] if pl["team"] == r["home"] else r["home"], "is_home": int(pl["team"] == r["home"]), **pl})
         for is_home, t, o, team, opp in ((1, h, a, r["home"], r["away"]), (0, a, h, r["away"], r["home"])):
             row = {k: g[k] for k in ("season", "gamecode", "round", "phase", "kickoff_utc", "date", "minutes", "ot", "poss", "pace", "match_key")}
             row.update(team=team, opp=opp, is_home=is_home)
@@ -194,6 +222,10 @@ def main() -> None:
     T = pd.DataFrame(tgs).sort_values(["kickoff_utc", "season", "gamecode", "is_home"], ascending=[True, True, True, False]).reset_index(drop=True)
     G.to_csv(OUT / "games.csv", index=False)
     T.to_csv(OUT / "team_games.csv", index=False)
+    PG = pd.DataFrame(pgs)
+    if len(PG):
+        PG = PG.sort_values(["kickoff_utc", "gamecode", "team", "starter"], ascending=[True, True, True, False])
+    PG.to_csv(OUT / "player_games.csv", index=False)
 
     # upcoming fixtures of the current season, from the official schedule
     fx = []

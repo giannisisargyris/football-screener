@@ -25,11 +25,16 @@ python3 -m http.server -d ../app 8000   # then open http://localhost:8000/eurole
 | Script | Output |
 |---|---|
 | `src/fetch_data.py` | `data/raw/<season>/schedule.json`, `games/<code>.json` (Header + Boxscore) |
-| `src/build_dataset.py` | `data/processed/games.csv`, `team_games.csv` (one row per team per game, with the opponent's box score and possessions), `fixtures.csv`, `teams.csv` |
+| `src/build_dataset.py` | `data/processed/games.csv`, `team_games.csv` (one row per team per game, with the opponent's box score and possessions), `player_games.csv` (one row per player per game), `fixtures.csv`, `teams.csv` |
 | `src/model.py` | `output/model_report.json`, `predictions.csv`, `matchup.json` (every home/away pairing), `elo.json`, `backtest.csv` |
 | `src/profiles.py` | `output/screener_data.json` |
 | `src/build_app.py` | `../app/euroleague/` (page, manifest, icons, offline service worker, data) |
 | `src/build_artifact.py` | `screener/artifact.html` (data inline, for the Claude viewer) |
+
+## Players and head to head
+
+- **Players tab:** per-game averages (season, last 5, last season) for everyone on a current roster, sortable and filterable by club. A player page has prop hit rates for any line (points, rebounds, assists, threes, PRA and combos; season, last 10, last 5, home, away), a chart against the line, averages against every club and the game log. The Team tab lists its roster.
+- **Matchup tab:** key players for both sides with their scoring against this opponent, and head to head: record, average total and pace, per-game team stats across the meetings, and each meeting's box score (shooting, rebounds, assists, turnovers, quarters when known) with its top four players per side.
 
 ## Models
 

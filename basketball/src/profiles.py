@@ -206,11 +206,69 @@ def main() -> None:
     # standings: wins, then head-to-head is not modelled; point difference breaks ties
     order = sorted(cur_teams, key=lambda t: (-out_teams[t]["season"].get("w", 0), -(out_teams[t]["season"].get("pf", 0) - out_teams[t]["season"].get("pa", 0))))
 
-    # head to head (all seasons in the data)
+    # head to head (all seasons in the data): score, both box scores, top players
+    PG = pd.read_csv(PROC / "player_games.csv") if (PROC / "player_games.csv").exists() else pd.DataFrame()
+    top = {}
+    if len(PG):
+        for (mk, team), d in PG[PG.minutes > 0].groupby(["match_key", "team"]):
+            d = d.assign(reb=d.oreb + d.dreb).sort_values(["pts", "pir"], ascending=False).head(4)
+            top[(mk, team)] = [[r.player_id, r.player, int(r.pts), int(r.reb), int(r.ast), int(r.pir), round(float(r.minutes))] for r in d.itertuples()]
+    TB = T.set_index(["match_key", "team"])
+
+    def box(mk, team):
+        r = TB.loc[(mk, team)]
+        fga = r.fg2a + r.fg3a
+        return {"pts": int(r.pts), "efg": (r.fg2m + 1.5 * r.fg3m) / max(fga, 1) * 100, "fg2": f"{int(r.fg2m)}/{int(r.fg2a)}", "fg3": f"{int(r.fg3m)}/{int(r.fg3a)}",
+                "ft": f"{int(r.ftm)}/{int(r.fta)}", "reb": int(r.oreb + r.dreb), "oreb": int(r.oreb), "ast": int(r.ast), "tov": int(r.tov), "stl": int(r.stl),
+                "blk": int(r.blk), "pf": int(r.pf), "ortg": r.pts / r.poss * 100, "q": [None if pd.isna(r[f"q{i}"]) else int(r[f"q{i}"]) for i in range(1, 5)],
+                "top": top.get((mk, team), [])}
     h2h = {}
+    curset = set(cur_teams)
     for g in G.itertuples():
+        if g.home not in curset or g.away not in curset:
+            continue
         key = "|".join(sorted([g.home, g.away]))
-        h2h.setdefault(key, []).append({"date": g.date, "season": g.season, "home": g.home, "away": g.away, "hp": int(g.home_pts), "ap": int(g.away_pts), "ot": int(g.ot)})
+        h2h.setdefault(key, []).append({"date": g.date, "season": g.season, "phase": g.phase, "home": g.home, "away": g.away, "hp": int(g.home_pts), "ap": int(g.away_pts),
+                                        "ot": int(g.ot), "pace": g.pace, "hb": box(g.match_key, g.home), "ab": box(g.match_key, g.away)})
+
+    # players: current-season averages, last 5, previous season, game log and record against each opponent
+    players = {}
+    if len(PG):
+        PG["reb"] = PG.oreb + PG.dreb
+        played = PG[PG.minutes > 0]
+        cur_pg = played[played.season == cur]
+        last_team = PG[PG.season == cur].sort_values("kickoff_utc").groupby("player_id").team.last()
+
+        def avg(d):
+            n = len(d)
+            if not n:
+                return None
+            sm = d[["minutes", "pts", "reb", "oreb", "ast", "stl", "blk", "tov", "pf", "fouls_drawn", "pir", "plus_minus", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta"]].sum()
+            fga = sm.fg2a + sm.fg3a
+            return {"gp": n, "min": sm.minutes / n, "pts": sm.pts / n, "reb": sm.reb / n, "oreb": sm.oreb / n, "ast": sm.ast / n, "stl": sm.stl / n,
+                    "blk": sm.blk / n, "tov": sm.tov / n, "pf": sm.pf / n, "fd": sm.fouls_drawn / n, "pir": sm.pir / n, "pm": sm.plus_minus / n,
+                    "fg3m": sm.fg3m / n, "fg3a": sm.fg3a / n, "fta": sm.fta / n,
+                    "fg2_pct": sm.fg2m / sm.fg2a * 100 if sm.fg2a else None, "fg3_pct": sm.fg3m / sm.fg3a * 100 if sm.fg3a else None,
+                    "ft_pct": sm.ftm / sm.fta * 100 if sm.fta else None,
+                    "ts": sm.pts / (2 * (fga + 0.44 * sm.fta)) * 100 if fga + sm.fta else None}
+        for pid, d in cur_pg.groupby("player_id"):
+            team = last_team.get(pid)
+            if team not in cur_teams:
+                continue
+            d = d.sort_values("kickoff_utc")
+            mine = PG[(PG.player_id == pid)].sort_values("kickoff_utc")
+            dprev = played[(played.player_id == pid) & (played.season == prev)] if prev else played.iloc[0:0]
+            vs = {}
+            for opp, x in played[played.player_id == pid].groupby("opp"):
+                vs[opp] = [len(x), x.pts.mean(), x.reb.mean(), x.ast.mean(), x.pir.mean()]
+            players[pid] = {
+                "name": d.player.iloc[-1], "team": team, "starts": int(d.starter.sum()), "team_games": int((T[(T.season == cur) & (T.team == team)]).shape[0]),
+                "season": avg(d), "last5": avg(d.tail(5)), "prev": avg(dprev),
+                # date, opp, home, min, pts, reb, ast, stl, blk, tov, fg3m, fg3a, ftm, fta, pir, +/-, started
+                "log": [[r.date, r.opp, int(r.is_home), round(float(r.minutes), 1), int(r.pts), int(r.reb), int(r.ast), int(r.stl), int(r.blk), int(r.tov),
+                         int(r.fg3m), int(r.fg3a), int(r.ftm), int(r.fta), int(r.pir), int(r.plus_minus), int(r.starter)] for r in mine[mine.season == cur].itertuples()],
+                "vs": vs,
+            }
 
     # league averages (current season, per team-game)
     lg = split(TC.assign()) if len(TC) else {}
@@ -233,11 +291,11 @@ def main() -> None:
         "games_this_season": int((G.season == cur).sum()), "rounds_played": int(G[(G.season == cur) & (G.phase == "RS")]["round"].max() or 0),
         "source": src, "has_quarters": bool(TC.q1.notna().all() and len(TC)),
         "order": order, "teams": out_teams, "kpi_meta": {k: {"label": v[0], "group": v[1], "dp": v[2], "help": v[3], "better": v[4]} for k, v in KPI_META.items()},
-        "league_avg": league, "fixtures": fixtures, "matchup": matchup, "h2h": h2h, "model": rep,
+        "league_avg": league, "fixtures": fixtures, "matchup": matchup, "h2h": h2h, "model": rep, "players": players,
         "lines": {"total": TOTAL_LINES, "team": TEAM_LINES},
     }
     (OUT / "screener_data.json").write_text(json.dumps(rnd(data), separators=(",", ":")))
-    print(f"screener_data.json: {(OUT / 'screener_data.json').stat().st_size // 1024} KB, {len(cur_teams)} teams, {len(fixtures)} fixtures")
+    print(f"screener_data.json: {(OUT / 'screener_data.json').stat().st_size // 1024} KB, {len(cur_teams)} teams, {len(fixtures)} fixtures, {len(players)} players")
 
 
 if __name__ == "__main__":
