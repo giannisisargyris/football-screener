@@ -1,4 +1,4 @@
-# Rebuilds every league's data, retrains the models and publishes the phone app to GitHub Pages.
+# Rebuilds every league's data (football and EuroLeague), retrains the models and publishes the phone app to GitHub Pages.
 # Runs twice a day (after the data sources update) and on every push to main.
 # One-time setup: repository Settings > Pages > Source: "GitHub Actions".
 name: Refresh data and deploy app
@@ -32,6 +32,16 @@ jobs:
       - run: pip install -r requirements.txt
       - run: ./run_all.sh
       - run: python3 src/build_app.py
+      # EuroLeague app (app/euroleague/). Finished games' box scores are cached between runs,
+      # so only new games are fetched. A failure here never blocks the football app.
+      - uses: actions/cache@v4
+        with:
+          path: basketball/data/raw
+          key: euroleague-raw-${{ github.run_id }}
+          restore-keys: euroleague-raw-
+      - name: EuroLeague screener
+        continue-on-error: true
+        run: ./basketball/run_all.sh
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app
