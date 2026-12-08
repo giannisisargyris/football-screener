@@ -51,6 +51,11 @@ KPI_META = {
     "fouls": ("Fouls per match", "Discipline", False, 1, "Fouls committed"),
     "cards": ("Cards per match", "Discipline", False, 2, "Yellow plus red cards"),
     "was_fouled": ("Fouls won per match", "Discipline", True, 1, "Fouls suffered, summed from player data"),
+    # European competitions (goals only), plus each club's domestic league record
+    "goals_pm": ("Goals per match", "Attack", True, 2, "Goals scored per match"),
+    "conceded_pm": ("Goals conceded per match", "Defence", False, 2, "Goals let in per match"),
+    "dom_ppg": ("Domestic points per match", "Domestic league", True, 2, "Points per match in the club's own league this season"),
+    "dom_gd": ("Domestic goal diff per match", "Domestic league", True, 2, "Goal difference per match in the club's own league this season"),
 }
 HIT_RATES = {
     "win": "Win", "o15": "Over 1.5 goals", "o25": "Over 2.5 goals", "o35": "Over 3.5 goals", "btts": "Both teams score",
@@ -71,11 +76,26 @@ def hit_flags(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "win": df.goals > df.opp_goals, "o15": tg > 1.5, "o25": tg > 2.5, "o35": tg > 3.5,
         "btts": (df.goals > 0) & (df.opp_goals > 0), "scored": df.goals > 0, "clean": df.opp_goals == 0,
-        "c10": (df.corners + df.opp_corners) >= 10, "team_c5": df.corners >= 5,
-        "cards4": (cards + opp_cards) >= 4, "team_cards2": cards >= 2,
-        "ht_goal": ((df.goals_1h + df.opp_goals_1h) > 0).where(df.goals_1h.notna()),
+        "c10": ((df.corners + df.opp_corners) >= 10).where(df.corners.notna() & df.opp_corners.notna()),
+        "team_c5": (df.corners >= 5).where(df.corners.notna()),
+        "cards4": ((cards + opp_cards) >= 4).where(cards.notna() & opp_cards.notna()), "team_cards2": (cards >= 2).where(cards.notna()),
+        "ht_goal": ((df.goals_1h + df.opp_goals_1h) > 0).where(df.goals_1h.notna()).fillna(ht_from_minutes(df)),
         "c1h5": ((df.corners_1h + df.opp_corners_1h) >= 5).where(df.corners_1h.notna()),
     })
+
+
+def ht_from_minutes(df: pd.DataFrame) -> pd.Series:
+    """Goal before half-time from goal minutes, for matches without half-time scores (both teams together)."""
+    def first_half(txt, total):
+        if total == 0:
+            return False
+        if not isinstance(txt, str) or not txt.strip():
+            return np.nan
+        mins = [m.strip() for m in txt.split(",") if m.strip()]
+        return any(m.startswith("45+") or (m.split("+")[0].isdigit() and int(m.split("+")[0]) <= 45) for m in mins)
+    if "goal_minutes" not in df:
+        return pd.Series(np.nan, index=df.index)
+    return pd.Series([first_half(t, g) for t, g in zip(df.goal_minutes, df.goals + df.opp_goals)], index=df.index, dtype="object")
 
 
 def agg(df: pd.DataFrame) -> dict:
@@ -93,12 +113,12 @@ def agg(df: pd.DataFrame) -> dict:
 
 def timing(d: pd.DataFrame) -> dict | None:
     """Goals and corners by half (for/against per match) and goals by 15-minute period in a team's matches."""
-    if d.empty or d.goals_1h.isna().all():
+    if d.empty or (d.goals_1h.isna().all() and d.goal_minutes.isna().all()):
         return None
     h = d[d.goals_1h.notna()]
     out = {"matches": int(len(h)),
            "goals_1h": r(h.goals_1h.mean()), "goals_2h": r(h.goals_2h.mean()),
-           "conceded_1h": r(h.opp_goals_1h.mean()), "conceded_2h": r(h.opp_goals_2h.mean())}
+           "conceded_1h": r(h.opp_goals_1h.mean()), "conceded_2h": r(h.opp_goals_2h.mean())} if len(h) else {"matches": 0}
     c = d[d.corners_1h.notna()]
     if len(c):
         out.update({"corners_1h": r(c.corners_1h.mean()), "corners_2h": r(c.corners_2h.mean()),
@@ -123,7 +143,7 @@ def xpts(xg: float, xga: float) -> float:
     return 3 * np.tril(j, -1).sum() + np.trace(j)
 
 
-def kpis(d: pd.DataFrame, opp_avgs: pd.DataFrame, league: dict, next5: float | None) -> dict:
+def kpis(d: pd.DataFrame, opp_avgs: pd.DataFrame, league: dict, next5: float | None, dom: dict | None = None) -> dict:
     if d.empty:
         return {}
     s = lambda c: float(d[c].sum(min_count=1))
@@ -151,13 +171,20 @@ def kpis(d: pd.DataFrame, opp_avgs: pd.DataFrame, league: dict, next5: float | N
         "sos_played": d.opp_elo_pre.mean(), "sos_next5": next5,
         "fouls": d.fouls.mean(), "cards": (d.yellow_cards + d.red_cards).mean(), "was_fouled": d.was_fouled.mean(),
     }
+    if d.shots.isna().all():  # goals-only competitions
+        k.update({"goals_pm": d.goals.mean(), "conceded_pm": d.opp_goals.mean()})
+    if dom:
+        k.update({"dom_ppg": dom["ppg"], "dom_gd": (dom["gf"] - dom["ga"]) / max(dom["played"], 1)})
     return {key: r(v, KPI_META[key][3] + 1) for key, v in k.items()}
 
 
-LEAGUE_NAMES = {"epl": "Premier League", "laliga": "La Liga", "bundesliga": "Bundesliga", "seriea": "Serie A", "ligue1": "Ligue 1"}
+LEAGUE_NAMES = {"epl": "Premier League", "laliga": "La Liga", "bundesliga": "Bundesliga", "seriea": "Serie A", "ligue1": "Ligue 1",
+                "ucl": "Champions League", "uel": "Europa League", "uecl": "Conference League"}
+EUROPE = ("ucl", "uel", "uecl")
 SOURCES = {
     "epl": [["FPL Core Insights", "https://github.com/olbauday/FPL-Core-Insights"], ["open-matchday (goal times, corners by half)", "https://github.com/oladeeayo/open-matchday"]],
     "other": [["open-matchday", "https://github.com/oladeeayo/open-matchday"], ["Club-Football-Match-Data (football-data.co.uk)", "https://github.com/xgabora/Club-Football-Match-Data"]],
+    "europe": [["open-matchday (European and domestic results)", "https://github.com/oladeeayo/open-matchday"]],
 }
 
 
@@ -197,6 +224,10 @@ def main(league: str = "epl") -> None:
     long = long.merge(me, on=["match_key", "team"], how="left")
     rich = long.xg.notna().any()
     fcol, acol, flab = ("xg", "opp_xg", "xG") if rich else ("shots_on_target", "opp_shots_on_target", "shots on target")
+    if not rich and long.shots_on_target.isna().all():
+        fcol, acol, flab = "goals", "opp_goals", "goals"
+    dom_path = PROC / "domestic.json"
+    domestic = json.loads(dom_path.read_text()) if dom_path.exists() else {}
     teams = pd.read_csv(PROC / "teams.csv")
     fixtures = pd.read_csv(PROC / "fixtures.csv", parse_dates=["kickoff_time"])
     names = dict(zip(teams.team_key, teams.name))
@@ -220,9 +251,12 @@ def main(league: str = "epl") -> None:
     opp_avgs = cur.groupby("team").agg(avg_xg=("xg", "mean"), avg_xga=("opp_xg", "mean"),
                                        avg_gf=("goals", "mean"), avg_ga=("opp_goals", "mean"))
 
-    # opponent tier by current Elo rank (top 6 / middle 8 / bottom 6)
+    # opponent tier by current Elo rank (top 6 / middle 8 / bottom 6; 30/40/30% in bigger fields)
     rank = {t: i for i, t in enumerate(sorted(cur_teams, key=lambda t: -elo.get(t, 1400)))}
-    tier = lambda t: "top" if rank.get(t, 99) < 6 else "middle" if rank.get(t, 99) < 14 else "bottom"
+    n_top = 6 if len(cur_teams) <= 20 else round(len(cur_teams) * 0.3)
+    n_mid = 8 if len(cur_teams) <= 20 else len(cur_teams) - 2 * n_top
+    tiers = [n_top, n_mid, len(cur_teams) - n_top - n_mid]
+    tier = lambda t: "top" if rank.get(t, 999) < n_top else "middle" if rank.get(t, 999) < n_top + n_mid else "bottom"
     recent = long[long.season >= "2025-2026"].copy()
     recent["opp_tier"] = recent.opponent.map(tier)
 
@@ -232,7 +266,7 @@ def main(league: str = "epl") -> None:
         nxt = fixtures[(fixtures.home_key == t) | (fixtures.away_key == t)].sort_values("kickoff_time").head(5)
         opps = [a if h == t else h for h, a in zip(nxt.home_key, nxt.away_key)]
         next5 = float(np.mean([elo[o] for o in opps])) if opps else None
-        k = kpis(d, opp_avgs, league_avgs, next5)
+        k = kpis(d, opp_avgs, league_avgs, next5, domestic.get(t))
         last5, prev = d.tail(5), d.iloc[:-5]
         dcol = ("xg", "opp_xg") if rich else ("goals", "opp_goals")
         xgd_l5 = (last5[dcol[0]] - last5[dcol[1]]).mean()
@@ -243,7 +277,7 @@ def main(league: str = "epl") -> None:
              "kpi": k, "timing": timing(d),
              "trend": {"xgd_last5": r(xgd_l5), "xgd_season": r(xgd_season), "delta": r(xgd_l5 - xgd_season),
                        "ppg_last5": r(last5.points.mean()), "ppg_before": r(prev.points.mean()) if len(prev) else None},
-             "next5": opps,
+             "next5": opps, "domestic": domestic.get(t),
              "vs_tier": {x: agg(recent[(recent.team == t) & (recent.opp_tier == x)]) for x in ("top", "middle", "bottom")},
              "matches": [
                  {"date": x.kickoff_time.strftime("%Y-%m-%d"), "gw": int(x.gameweek), "opp": x.opponent,
@@ -286,7 +320,8 @@ def main(league: str = "epl") -> None:
         "season": CURRENT_SEASON, "last_match": cur.kickoff_time.max().strftime("%Y-%m-%d"),
         "n_matches_season": int(len(cur) // 2), "n_matches_total": int(len(long) // 2),
         "league_key": league, "league_name": LEAGUE_NAMES[league], "rich": bool(rich),
-        "sources": SOURCES["epl" if league == "epl" else "other"],
+        "europe": league in EUROPE, "tiers": tiers,
+        "sources": SOURCES["epl" if league == "epl" else "europe" if league in EUROPE else "other"],
         "stats": stats_avail, "form_metric": flab, "trend_metric": "xG difference" if rich else "goal difference",
         "teams": profiles, "order": sorted(cur_teams, key=lambda t: names[t]), "league": league_avgs,
         "kpi_meta": {k: {"label": v[0], "group": v[1], "hib": v[2], "dp": v[3], "help": v[4]} for k, v in meta.items()},

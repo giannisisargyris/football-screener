@@ -25,7 +25,7 @@ HEAD = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16a34a">
-<meta name="description" content="Team profiles, KPIs, hit rates and stat predictions for Europe's top five football leagues.">
+<meta name="description" content="Team profiles, KPIs, hit rates and stat predictions for Europe's top five football leagues and the Champions, Europa and Conference League.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -52,7 +52,7 @@ if ("serviceWorker" in navigator) {
 MANIFEST = {
     "name": "Football Screener",
     "short_name": "Screener",
-    "description": "Team profiles, KPIs, hit rates and stat predictions for the Premier League, La Liga, Bundesliga, Serie A and Ligue 1.",
+    "description": "Team profiles, KPIs, hit rates and stat predictions for the Premier League, La Liga, Bundesliga, Serie A, Ligue 1, Champions League, Europa League and Conference League.",
     "start_url": "./#table",
     "scope": "./",
     "display": "standalone",
