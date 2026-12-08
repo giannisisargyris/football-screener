@@ -43,6 +43,12 @@ h3 { font-size: 18px }
 .leagues button[aria-pressed="true"] { background: var(--accent); color: #fff }
 .leagues .sport-link { font: 600 14px var(--display); padding: 7px 14px; border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; flex: none; border-left: 2px solid var(--line) }
 .leagues .sport-link:hover { color: #e8650f }
+.leagues .euro { border-left: 2px solid var(--line); border-radius: 0 999px 999px 0; margin-left: 2px; padding-left: 12px }
+.leagues .euro ~ .euro { border-left: 0; border-radius: 999px; margin-left: 0; padding-left: 14px }
+tr.zone-ko td:first-child { box-shadow: inset 4px 0 0 var(--win) }
+tr.zone-po td:first-child { box-shadow: inset 4px 0 0 var(--sun) }
+tr.zone-out td:first-child { box-shadow: inset 4px 0 0 var(--loss) }
+.dom-card { display: flex; flex-wrap: wrap; gap: 14px; align-items: center }
 .sub { color: var(--muted); margin-top: 2px; font-size: 14px }
 .stripes { position: absolute; inset: 0; z-index: -1; opacity: .5;
   background: repeating-linear-gradient(90deg, transparent 0 60px, var(--accent-soft) 60px 120px) }
@@ -198,7 +204,7 @@ footer a, .sub a, .note a { color: var(--for) }
     <div><h1><span id="lgName">Premier League</span> <span class="hl">Screener</span></h1><div class="sub" id="asof">Loading match data…</div></div>
   </div>
   <div class="seg leagues" role="group" aria-label="League" id="leagues">
-    <button data-league="epl" aria-pressed="true">Premier League</button><button data-league="laliga" aria-pressed="false">La Liga</button><button data-league="bundesliga" aria-pressed="false">Bundesliga</button><button data-league="seriea" aria-pressed="false">Serie A</button><button data-league="ligue1" aria-pressed="false">Ligue 1</button><a class="sport-link" href="https://giannisisargyris.github.io/football-screener/euroleague/" title="EuroLeague basketball screener">🏀 EuroLeague</a>
+    <button data-league="epl" aria-pressed="true">Premier League</button><button data-league="laliga" aria-pressed="false">La Liga</button><button data-league="bundesliga" aria-pressed="false">Bundesliga</button><button data-league="seriea" aria-pressed="false">Serie A</button><button data-league="ligue1" aria-pressed="false">Ligue 1</button><button class="euro" data-league="ucl" aria-pressed="false" title="UEFA Champions League">⭐ Champions League</button><button class="euro" data-league="uel" aria-pressed="false" title="UEFA Europa League">Europa League</button><button class="euro" data-league="uecl" aria-pressed="false" title="UEFA Conference League">Conference League</button><a class="sport-link" href="https://giannisisargyris.github.io/football-screener/euroleague/" title="EuroLeague basketball screener">🏀 EuroLeague</a>
   </div>
 </div></header>
 <nav class="tabs" aria-label="Views"><div class="wrap" id="tabs">
@@ -214,13 +220,15 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const fmt = (v, d = 1) => v == null || isNaN(v) ? "–" : Number(v).toFixed(d);
 const sgn = (v, d = 1) => v == null || isNaN(v) ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(d);
 const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
-const MODEL_LAB = { stats: "Stats model", dixon_coles: "Dixon-Coles", xg: "xG model", shots: "Shots model", elo: "Elo", blend: "Blend" };
+const MODEL_LAB = { stats: "Stats model", dixon_coles: "Dixon-Coles", xg: "xG model", shots: "Shots model", elo: "Elo", blend: "Blend", strength: "Club strength", europe_only: "Europe only" };
 const MODEL_HELP = {
   stats: "Gradient boosting + Poisson GLM on 12 rolling team stats and Elo",
   dixon_coles: "Attack and defence strength per club from goals, recent matches weighted more, low-score correction",
   xg: "Same strength model fitted on xG instead of goals, so lucky or unlucky finishing counts less",
   shots: "Same strength model fitted on shots on target (this league has no xG), so finishing luck counts less",
   elo: "Expected goals from the pre-match Elo rating gap",
+  strength: "Attack and defence per club from this season's domestic and European matches, with leagues compared through the European results",
+  europe_only: "Attack and defence per club from European matches alone (few matches, so heavily averaged)",
   blend: "Weighted average of the four, weights fitted on 2025/26 matches" };
 /* every goal market from a score grid (rows = home goals, cols = away goals, in 1/10000) */
 function gridMarkets(grid) {
@@ -237,6 +245,12 @@ function gridMarkets(grid) {
 const topScores = f => { try { return typeof f === "string" ? JSON.parse(f) : f || []; } catch { return []; } };
 let D = null;
 const SEASON = () => D.season.slice(0, 4) + "/" + D.season.slice(7);
+const EU = () => !!D.europe;
+const RD = () => EU() ? "MD" : "GW";
+const RATING = () => EU() ? "Strength rating" : "Elo rating";
+const ordinal = n => n + ({ 1: "st", 2: "nd", 3: "rd" }[(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || "th");
+const TIERS = () => D.tiers || [6, 8, 6];
+const domLine = d => !d ? "–" : `${d.position ? ordinal(d.position) + " of " + d.of + ", " : ""}${d.w}-${d.d}-${d.l}, ${fmt(d.ppg, 2)} pts/match`;
 const state = { league: "epl", team: "arsenal", home: "arsenal", away: "chelsea", split: "season", side: "for", sortKey: "points", sortDir: -1,
   kpiSort: "xpts", kpiDir: -1, hitSplit: "season", fx: null, odds: {} };
 try { Object.assign(state, JSON.parse(localStorage.getItem("pl-screener") || "{}")); } catch (e) {}
@@ -281,7 +295,7 @@ function goTeam(k) { state.team = k; save(); if (location.hash === "#team") view
 /* ---------- Table ---------- */
 function viewTable() {
   const sp = state.split, side = state.side;
-  const TS = TABLE_STATS.filter(has).concat(D.rich ? [] : ["shots"]);
+  const TS = TABLE_STATS.concat(D.rich ? [] : ["shots"]).filter(has);
   const rows = D.order.map(k => {
     const p = D.teams[k], s = p[sp];
     const r = { k, name: p.name, played: s.played, w: s.w, d: s.d, l: s.l, points: s.points, gd: (s.gf ?? 0) - (s.ga ?? 0), form: p.form, elo: p.elo,
@@ -290,24 +304,27 @@ function viewTable() {
     return r;
   });
   const key = state.sortKey, dir = state.sortDir;
-  rows.sort((a, b) => { const x = a[key] ?? -1e9, y = b[key] ?? -1e9; return (x > y ? 1 : x < y ? -1 : 0) * dir || (b.gd - a.gd); });
+  rows.sort((a, b) => { const x = a[key] ?? -1e9, y = b[key] ?? -1e9; return (x > y ? 1 : x < y ? -1 : 0) * dir || (b.gd - a.gd) || ((D.teams[b.k][sp].gf ?? 0) - (D.teams[a.k][sp].gf ?? 0)); });
+  const zones = EU() && key === "points" && dir < 0 && sp === "season";
+  const zone = i => !zones ? "" : i < 8 ? "zone-ko" : i < 24 ? "zone-po" : "zone-out";
   const th = (k, label, cls = "") => `<th class="sort ${cls}" data-sort="${k}"${k === key ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${label}${k === key ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`;
   $("#view").innerHTML = `
   <section class="row between">
-    <h2>League screener</h2>
+    <h2>${EU() ? "League phase table" : "League screener"}</h2>
     <div class="row">
       <div class="seg" role="group" aria-label="Matches">${["season", "home", "away", "last5"].map(x => `<button data-split="${x}" aria-pressed="${x === sp}">${{ season: "All", home: "Home", away: "Away", last5: "Last 5" }[x]}</button>`).join("")}</div>
       <div class="seg" role="group" aria-label="Stat side">${["for", "against"].map(x => `<button data-side="${x}" aria-pressed="${x === side}">${x === "for" ? "Made" : "Conceded"}</button>`).join("")}</div>
     </div>
   </section>
+  ${EU() ? `<p class="note">${esc(D.league_name)} league phase, ${SEASON()}: 36 clubs, 8 matches each. Sorted by points, then goal difference and goals scored (UEFA's later tie-breakers are not applied). <span style="color:var(--win)">■</span> 1–8 go straight to the last 16, <span style="color:var(--sun)">■</span> 9–24 play off, <span style="color:var(--loss)">■</span> 25–36 are out. The free data for European matches has goals only, so the Domestic column shows how each club is doing at home.</p>` : ""}
   <p class="note">Averages per match for ${SEASON()}. "Conceded" shows what opponents did against that team, for example corners conceded. ${D.rich ? "xPts is expected points from xG. " : ""}Click a column to sort, or a club to open its profile.</p>
   <div class="panel scroll"><table>
     <thead><tr><th class="l">#</th>${th("name", "Club", "l")}${th("played", "P")}${th("w", "W")}${th("d", "D")}${th("l", "L")}${th("gd", "GD")}${th("points", "Pts")}${D.rich ? th("xpts", "xPts") : ""}<th class="l">Form</th>${th("trend", "Trend", "l")}
-      ${TS.map(s => th(s, { goals: "Gls", xg: "xG", possession: "Poss", shots_on_target: "SoT", corners: "Cor", fouls: "Fls", yellow_cards: "YC", tackles_won: "Tkl", passes: "Pass", shots: "Sh" }[s])).join("")}${th("elo", "Elo")}</tr></thead>
-    <tbody>${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td class="l">${tlink(r.k)}</td>
+      ${TS.map(s => th(s, { goals: "Gls", xg: "xG", possession: "Poss", shots_on_target: "SoT", corners: "Cor", fouls: "Fls", yellow_cards: "YC", tackles_won: "Tkl", passes: "Pass", shots: "Sh" }[s])).join("")}${EU() ? `<th class="l">Domestic</th>` : ""}${th("elo", EU() ? "Rating" : "Elo")}</tr></thead>
+    <tbody>${rows.map((r, i) => `<tr class="${zone(i)}"><td class="num">${i + 1}</td><td class="l">${tlink(r.k)}</td>
       <td class="num">${r.played}</td><td class="num">${r.w ?? 0}</td><td class="num">${r.d ?? 0}</td><td class="num">${r.l ?? 0}</td><td class="num">${sgn(r.gd, 0)}</td><td class="num"><b>${r.points ?? 0}</b></td>${D.rich ? `<td class="num">${fmt(r.xpts, 1)}</td>` : ""}
       <td class="l">${formPills(r.form)}</td><td class="l">${trendChip(D.teams[r.k].trend)}</td>
-      ${TS.map(s => `<td class="num">${fmt(r[s], s === "passes" || s === "possession" ? 0 : 2)}</td>`).join("")}<td class="num">${fmt(r.elo, 0)}</td></tr>`).join("")}</tbody>
+      ${TS.map(s => `<td class="num">${fmt(r[s], s === "passes" || s === "possession" ? 0 : 2)}</td>`).join("")}${EU() ? `<td class="l note" style="white-space:nowrap">${esc(D.teams[r.k].domestic?.league ?? "No data")}${D.teams[r.k].domestic?.position ? " · " + ordinal(D.teams[r.k].domestic.position) : ""}</td>` : ""}<td class="num">${fmt(r.elo, 0)}</td></tr>`).join("")}</tbody>
   </table></div>`;
   $("#view").onclick = e => {
     const t = e.target.closest("[data-team]"); if (t) return goTeam(t.dataset.team);
@@ -392,6 +409,8 @@ function barChart(labels, vals, color, dp = 2, label = "") {
 }
 function timingPanel(p) {
   const t = p.timing; if (!t) return "";
+  if (t.goals_1h == null) return t.goal_buckets ? `<div class="panel"><h3>When the goals come</h3><p class="note">Goals per match by 15-minute period in ${esc(p.short)}'s matches, both teams together (${t.goal_buckets.matches} matches). The feed doesn't say which team scored.</p>
+    ${barChart(t.goal_buckets.labels, t.goal_buckets.per_match, "var(--sun)", 2, "Goals by 15-minute period")}</div>` : "";
   const pair = (lab, a, b, c, d2) => `<tr><td class="l">${lab}</td><td class="num">${fmt(a, 2)}</td><td class="num">${fmt(b, 2)}</td><td class="num">${fmt(c, 2)}</td><td class="num">${fmt(d2, 2)}</td></tr>`;
   return `<div class="grid2">
     <div class="panel"><h3>When the goals come</h3><p class="note">Goals per match by 15-minute period in ${esc(p.short)}'s matches, both teams together (${t.goal_buckets?.matches ?? 0} matches).</p>
@@ -402,10 +421,24 @@ function timingPanel(p) {
       ${t.corners_1h != null ? pair("Corners", t.corners_1h, t.corners_2h, t.corners_ag_1h, t.corners_ag_2h) : ""}</tbody></table></div>
   </div>`;
 }
+function domesticPanel(p) {
+  const d = p.domestic;
+  if (!d) return `<div class="panel"><h3>Domestic league</h3><p class="note">The free data source doesn't cover ${esc(p.name)}'s league, so the model rates them from European matches and their country's UEFA coefficient only. Treat their numbers with extra caution.</p></div>`;
+  return `<div class="panel"><h3>Domestic league: ${esc(d.league)}</h3>
+    <div class="dom-card" style="margin-top:8px">
+      ${d.position ? `<div class="tile sun" style="min-width:120px"><div class="v">${ordinal(d.position)}</div><div class="k">of ${d.of}</div></div>` : ""}
+      <div class="tile" style="min-width:120px"><div class="v">${d.w}-${d.d}-${d.l}</div><div class="k">From ${d.played} matches</div></div>
+      <div class="tile" style="min-width:120px"><div class="v">${d.gf}:${d.ga}</div><div class="k">Goals for : against</div></div>
+      <div class="tile" style="min-width:120px"><div class="v">${fmt(d.ppg, 2)}</div><div class="k">Points per match</div></div>
+      <div><div class="note">Last 5</div>${formPills(d.form)}</div>
+      ${d.app_league && d.app_team ? `<button class="btn ghost" type="button" data-jump="${d.app_league}|${d.app_team}">Open full ${esc(d.league)} profile →</button>` : ""}
+    </div>
+    <p class="note" style="margin-top:8px">${d.since ? `Only matches since ${esc(d.since)} (this league runs on the calendar year). ` : ""}Domestic results feed the strength model, which is why a club's rating can differ from its European record so far.</p></div>`;
+}
 function viewTeam() {
   LOG = Object.keys(LOGLAB).filter(has);
   const k = D.teams[state.team] ? state.team : D.order[0], p = D.teams[k], s = p.season, K = p.kpi, R = p.kpi_rank || {};
-  const pts = p.matches.map(m => ({ xl: "GW" + m.gw, tl: `GW${m.gw} ${m.home ? "vs" : "at"} ${name(m.opp)} (${m.gf}-${m.ga})`, xg: m.r5_f, xga: m.r5_a, pts5: m.r5_pts, elo: m.elo }));
+  const pts = p.matches.map(m => ({ xl: RD() + m.gw, tl: `${RD()}${m.gw} ${m.home ? "vs" : "at"} ${name(m.opp)} (${m.gf}-${m.ga})`, xg: m.r5_f, xga: m.r5_a, pts5: m.r5_pts, elo: m.elo }));
   pts.push({ xl: "Now", tl: "Current", elo: p.elo, xg: pts.at(-1)?.xg, xga: pts.at(-1)?.xga });
   const formPts = pts.slice(0, -1);
   const kpiCard = (keys) => keys.map(key => { const m = D.kpi_meta[key];
@@ -421,8 +454,8 @@ function viewTeam() {
     ${K.xpts != null ? `<div class="tile"><div class="v">${fmt(K.xpts, 1)}</div><div class="k">Expected points (${sgn(K.pts_minus_xpts, 1)})</div></div>` : `<div class="tile"><div class="v">${fmt(s.points / Math.max(1, s.played), 2)}</div><div class="k">Points per match</div></div>`}
     <div class="tile"><div class="v">${s.w}-${s.d}-${s.l}</div><div class="k">Won-drawn-lost</div></div>
     <div class="tile"><div class="v">${s.gf}:${s.ga}</div><div class="k">Goals for : against</div></div>
-    ${K.xg != null ? `<div class="tile"><div class="v">${fmt(K.xg * s.played, 1)}:${fmt(K.xga * s.played, 1)}</div><div class="k">xG for : against</div></div>` : `<div class="tile"><div class="v">${fmt(K.sot_pm, 1)}:${fmt(K.sot_against, 1)}</div><div class="k">Shots on target per match</div></div>`}
-    <div class="tile"><div class="v">${fmt(p.elo, 0)}</div><div class="k">Elo rating</div></div>
+    ${K.xg != null ? `<div class="tile"><div class="v">${fmt(K.xg * s.played, 1)}:${fmt(K.xga * s.played, 1)}</div><div class="k">xG for : against</div></div>` : EU() ? `<div class="tile"><div class="v">${p.domestic?.position ? ordinal(p.domestic.position) : fmt(p.domestic?.ppg, 2)}</div><div class="k">${p.domestic ? (p.domestic.position ? "In " + esc(p.domestic.league) : "Domestic pts/match") : "No domestic data"}</div></div>` : `<div class="tile"><div class="v">${fmt(K.sot_pm, 1)}:${fmt(K.sot_against, 1)}</div><div class="k">Shots on target per match</div></div>`}
+    <div class="tile"><div class="v">${fmt(p.elo, 0)}</div><div class="k">${RATING()}</div></div>
   </div>
   <div class="grid2">
     <div class="panel"><h3>Form line</h3>
@@ -430,8 +463,8 @@ function viewTeam() {
       ${formPts.length ? lineChart(formPts, [{ key: "xg", label: D.form_metric + " for (5-match avg)", short: "For", color: "var(--for)", dy: -6 }, { key: "xga", label: D.form_metric + " against (5-match avg)", short: "Against", color: "var(--against)", dy: 6 }], { label: "Rolling form for and against", dp: 2, min: 0 }) : ""}
       <div class="legend"><span><i style="background:var(--for)"></i>${esc(D.form_metric)} for</span><span><i style="background:var(--against)"></i>${esc(D.form_metric)} against</span></div>
     </div>
-    <div class="panel"><h3>Elo rating</h3>
-      <p class="note">Strength rating from results and goal margins since 2024/25. 1500 is an average ${esc(D.league_name)} side.</p>
+    <div class="panel"><h3>${RATING()}</h3>
+      <p class="note">${EU() ? `From the club-strength model, which reads this season's domestic and European results. 1500 is an average club across the three European competitions; 300 points is roughly a 2.7× goal ratio. Points before each matchday come from data up to that week.` : `Strength rating from results and goal margins since 2024/25. 1500 is an average ${esc(D.league_name)} side.`}</p>
       ${lineChart(pts, [{ key: "elo", label: "Elo before match", short: fmt(p.elo, 0), color: "var(--accent)", area: true }], { label: "Elo rating over the season", dp: 0 })}
     </div>
   </div>
@@ -442,31 +475,33 @@ function viewTeam() {
     <div class="panel"><h3>What opponents do against ${esc(p.short)}</h3><div class="bars">${statBars(p, "against")}</div></div>
   </div>
   <div class="legend"><span><i style="background:var(--for)"></i>Made</span><span><i style="background:var(--against)"></i>Conceded</span><span><i style="background:var(--fg);opacity:.55;border-radius:2px;width:3px"></i>League average</span></div>
-  ${timingPanel(p)}
+  ${EU() ? `<div class="grid2">${domesticPanel(p)}${timingPanel(p)}</div>` : timingPanel(p)}
   <div class="panel scroll"><h3>Splits (team / opponent per match)</h3>${splitTable([["All " + SEASON(), s], ["Home", p.home], ["Away", p.away], ["Last 5", p.last5], ["Last 10", p.last10]])}</div>
-  <div class="panel scroll"><h3>Against top, middle and bottom clubs (since 2025/26)</h3><p class="note">Tiers come from current Elo: the top 6, middle 8 and bottom 6 clubs in this season's league.</p>
-    ${splitTable([["vs Top 6", p.vs_tier.top], ["vs Middle 8", p.vs_tier.middle], ["vs Bottom 6", p.vs_tier.bottom]])}</div>
-  <div class="panel"><h3>Next five opponents</h3><div class="row" style="margin-top:10px">${p.next5.map(o => `${tlink(o)}<span class="num note">${fmt(D.teams[o]?.elo, 0)}</span>`).join("")}</div>
-    <p class="note" style="margin-top:8px">Average opponent Elo ${fmt(K.sos_next5, 0)}, rank #${R.sos_next5 ?? "–"} (1 = easiest run).</p></div>
+  <div class="panel scroll"><h3>Against top, middle and bottom clubs (${EU() ? SEASON() : "since 2025/26"})</h3><p class="note">Tiers come from the current ${EU() ? "strength rating" : "Elo"}: the top ${TIERS()[0]}, middle ${TIERS()[1]} and bottom ${TIERS()[2]} clubs in this season's ${EU() ? "competition" : "league"}.</p>
+    ${splitTable([["vs Top " + TIERS()[0], p.vs_tier.top], ["vs Middle " + TIERS()[1], p.vs_tier.middle], ["vs Bottom " + TIERS()[2], p.vs_tier.bottom]])}</div>
+  <div class="panel"><h3>${EU() ? "Remaining league-phase opponents" : "Next five opponents"}</h3><div class="row" style="margin-top:10px">${p.next5.length ? p.next5.map(o => `${tlink(o)}<span class="num note">${fmt(D.teams[o]?.elo, 0)}</span>`).join("") : `<span class="note">No fixtures left${EU() ? " in the league phase" : ""}.</span>`}</div>
+    <p class="note" style="margin-top:8px">Average opponent ${EU() ? "rating" : "Elo"} ${fmt(K.sos_next5, 0)}, rank #${R.sos_next5 ?? "–"} (1 = easiest run).</p></div>
   <div class="panel scroll"><h3>Match log ${SEASON()}</h3><table>
-    <thead><tr><th class="l">Date</th><th>GW</th><th class="l">Opponent</th><th>Res</th><th>Score</th>${D.rich ? "<th>xG</th>" : ""}${LOG.map(c => `<th>${LOGLAB[c]}</th>`).join("")}</tr></thead>
+    <thead><tr><th class="l">Date</th><th>${RD()}</th><th class="l">Opponent</th><th>Res</th><th>Score</th>${D.rich ? "<th>xG</th>" : ""}${LOG.map(c => `<th>${LOGLAB[c]}</th>`).join("")}</tr></thead>
     <tbody>${p.matches.slice().reverse().map(m => `<tr><td class="l num">${m.date}</td><td class="num">${m.gw}</td><td class="l">${m.home ? "vs" : "at"} ${tlink(m.opp)}</td><td><span class="pill ${m.res}">${m.res}</span></td><td class="num">${m.gf}-${m.ga}</td>${D.rich ? `<td class="num">${fmt(m.xg, 1)}–${fmt(m.o_xg, 1)}</td>` : ""}
       ${LOG.map(st => `<td class="num">${fmt(m[st], 0)}–${fmt(m["o_" + st], 0)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   $("#teamSel").onchange = e => goTeam(e.target.value);
-  $("#view").onclick = e => { const t = e.target.closest("[data-team]"); if (t) goTeam(t.dataset.team); };
+  $("#view").onclick = e => {
+    const j = e.target.closest("[data-jump]"); if (j) { const [lg, tm] = j.dataset.jump.split("|"); state.league = "_"; state.jumpTeam = tm; loadLeague(lg); return; }
+    const t = e.target.closest("[data-team]"); if (t) goTeam(t.dataset.team); };
 }
 
 /* ---------- KPIs ---------- */
 function scatter() {
   const W = 640, H = 420, L = 62, R = 20, T = 20, B = 44;
-  const fx = D.rich ? ["xg", "xga", "xG"] : ["sot_pm", "sot_against", "Shots on target"];
+  const fx = D.rich ? ["xg", "xga", "xG"] : EU() ? ["goals_pm", "conceded_pm", "Goals"] : ["sot_pm", "sot_against", "Shots on target"];
   const pts = D.order.map(k => ({ k, x: D.teams[k].kpi[fx[0]], y: D.teams[k].kpi[fx[1]] }));
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
   const pd = D.rich ? .1 : .5;
   const x0 = Math.min(...xs) - pd, x1 = Math.max(...xs) + pd, y0 = Math.min(...ys) - pd, y1 = Math.max(...ys) + pd;
   const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (v - y0) / (y1 - y0) * (H - T - B); // xGA inverted: low (good) at top
-  const mx = D.rich ? D.league.xg : D.league.shots_on_target;
-  const step = D.rich ? .25 : 1;
+  const mx = D.rich ? D.league.xg : EU() ? D.league.goals : D.league.shots_on_target;
+  const step = D.rich ? .25 : EU() ? .5 : 1;
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="xG created against xG conceded for every club">`;
   s += `<rect x="${X(mx)}" y="${T}" width="${W - R - X(mx)}" height="${Y(mx) - T}" fill="var(--accent-soft)" rx="10"/>`;
   s += `<line class="grid" x1="${X(mx)}" x2="${X(mx)}" y1="${T}" y2="${H - B}" stroke-dasharray="4 4"/><line class="grid" x1="${L}" x2="${W - R}" y1="${Y(mx)}" y2="${Y(mx)}" stroke-dasharray="4 4"/>`;
@@ -490,22 +525,23 @@ function viewKpis() {
     return `<div class="panel"><span class="group-tag">${esc(m.group)}</span><h3 style="margin-top:8px">${esc(m.label)}</h3><div class="kpi-help">${esc(m.help)}</div>
       <div class="lb" style="margin-top:10px">${show.map((t, i) => `<div class="lb-row"><span class="pos ${i === 0 ? "p1" : ""}">${i < 3 ? i + 1 : order.length}</span>${badge(t)}<button class="team-link" data-team="${t}">${esc(name(t))}</button><span class="val">${fmt(D.teams[t].kpi[key], m.dp)}</span></div>`).join("")}</div></div>`; };
   const featured = (D.rich ? ["xpts", "g_minus_xg", "xg_per_shot", "big_chance_conv", "xga", "goals_prevented", "ppda", "field_tilt", "recoveries", "pts_minus_xpts", "adj_xgd", "sos_next5"]
+    : EU() ? ["adj_gd", "goals_pm", "conceded_pm", "clean_sheet_pct", "dom_ppg", "dom_gd", "sos_played", "sos_next5"]
     : ["adj_gd", "shots", "sot_pm", "shot_conversion", "sot_against", "clean_sheet_pct", "sos_played", "sos_next5"]).filter(k => meta[k]);
   const sk = state.kpiSort, sd = state.kpiDir;
   const rows = D.order.slice().sort((a, b) => ((D.teams[a].kpi[sk] ?? -1e9) - (D.teams[b].kpi[sk] ?? -1e9)) * sd);
   $("#view").innerHTML = `
   <h2>KPIs and indicators</h2>
   <div class="grid2">
-    <div class="panel"><h3>Attack vs defence</h3><p class="note">Each bubble is a club, placed by the ${D.rich ? "xG" : "shots on target"} it creates and concedes per match. Dashed lines are the league average. Click a bubble for that club's profile.</p>${scatter()}</div>
+    <div class="panel"><h3>Attack vs defence</h3><p class="note">Each bubble is a club, placed by the ${D.rich ? "xG" : EU() ? "goals" : "shots on target"} it creates and concedes per match. Dashed lines are the league average. Click a bubble for that club's profile.</p>${scatter()}</div>
     <div class="panel"><h3>What's in here</h3>
-      <p class="note" style="margin-top:8px">All of these come from ${SEASON()} league matches. Opponent-adjusted figures compare each match with what that opponent usually allows, so a big win over a weak side counts for less. Schedule strength uses Elo ratings. Goal timing and corners by half are on each team's page.</p>
-      <div class="skip" style="margin-top:12px"><b>Not available for ${esc(D.league_name)}:</b> ${D.rich ? "referee card and foul profiles (no referee names), leading/level/trailing splits (goal times don't say which team scored), and high turnovers (no pitch locations). PPDA is approximate because passes and defensive actions are not split by pitch zone." : "xG, possession, passes, tackles, pressing (PPDA, field tilt) and expected points. The free sources for this league only carry goals, shots, shots on target, fouls, corners and cards. Referee profiles and leading/level/trailing splits are not available either."}</div>
+      <p class="note" style="margin-top:8px">All of these come from ${SEASON()} ${EU() ? esc(D.league_name) + " matches, except the Domestic league group, which is each club's own league this season" : "league matches"}. Opponent-adjusted figures compare each match with what that opponent usually allows, so a big win over a weak side counts for less. Schedule strength uses Elo ratings. Goal timing and corners by half are on each team's page.</p>
+      <div class="skip" style="margin-top:12px"><b>Not available for ${esc(D.league_name)}:</b> ${EU() ? "shots, xG, corners, cards, possession and half-time scores. The free feed for European matches only carries scores and goal minutes. Only a handful of European matches are played per club, so every number here is from a small sample." : D.rich ? "referee card and foul profiles (no referee names), leading/level/trailing splits (goal times don't say which team scored), and high turnovers (no pitch locations). PPDA is approximate because passes and defensive actions are not split by pitch zone." : "xG, possession, passes, tackles, pressing (PPDA, field tilt) and expected points. The free sources for this league only carry goals, shots, shots on target, fouls, corners and cards. Referee profiles and leading/level/trailing splits are not available either."}</div>
     </div>
   </div>
   <div class="grid3">${featured.map(board).join("")}</div>
   <div class="panel scroll"><h3>Every KPI, every club</h3><p class="note">Click a column to sort. Hover a heading for what it means.</p>
     <table style="margin-top:8px"><thead><tr><th class="l">Club</th>${keys.map(k => `<th class="sort" data-ksort="${k}" title="${esc(meta[k].help)}"${k === sk ? ` aria-sort="${sd > 0 ? "ascending" : "descending"}"` : ""}>${esc(meta[k].label)}${k === sk ? (sd > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(t => `<tr><td class="l">${tlink(t)}</td>${keys.map(k => { const rk = D.teams[t].kpi_rank?.[k]; return `<td class="num" style="${rk <= 3 ? "color:var(--win);font-weight:600" : rk >= 18 ? "color:var(--loss)" : ""}">${fmt(D.teams[t].kpi[k], meta[k].dp)}</td>`; }).join("")}</tr>`).join("")}</tbody></table>
+    <tbody>${rows.map(t => `<tr><td class="l">${tlink(t)}</td>${keys.map(k => { const rk = D.teams[t].kpi_rank?.[k]; return `<td class="num" style="${rk <= 3 ? "color:var(--win);font-weight:600" : rk > D.order.length - 3 ? "color:var(--loss)" : ""}">${fmt(D.teams[t].kpi[k], meta[k].dp)}</td>`; }).join("")}</tr>`).join("")}</tbody></table>
     <div class="legend" style="margin-top:8px"><span style="color:var(--win)">Green: top 3</span><span style="color:var(--loss)">Red: bottom 3</span></div></div>`;
   $("#view").onclick = e => {
     const t = e.target.closest("[data-team]"); if (t) return goTeam(t.dataset.team);
@@ -520,7 +556,7 @@ function viewHit() {
   $("#view").innerHTML = `
   <section class="row between"><h2>Hit rates</h2>
     <div class="seg" role="group" aria-label="Matches">${["season", "home", "away", "last10"].map(x => `<button data-hs="${x}" aria-pressed="${x === sp}">${{ season: "All " + SEASON(), home: "Home", away: "Away", last10: "Last 10" }[x]}</button>`).join("")}</div></section>
-  <p class="note">How often each thing happened in a club's matches. Corners and cards count both teams unless the column says "Team". Darker green means more often. "Last 10" reaches back into last season for clubs that were in the league.</p>
+  <p class="note">How often each thing happened in a club's matches. Corners and cards count both teams unless the column says "Team". Darker green means more often. ${EU() ? "Only European matches count here, so each club has five or six so far." : `"Last 10" reaches back into last season for clubs that were in the league.`}</p>
   <div class="panel scroll"><table class="heat"><thead><tr><th class="l">Club</th><th>P</th>${keys.map(k => `<th>${esc(D.hit_rates[k])}</th>`).join("")}</tr></thead>
     <tbody>${D.order.map(t => { const s = D.teams[t][sp]; return `<tr><td class="l">${tlink(t)}</td><td class="num">${s.played}</td>${keys.map(k => cell(s.rates?.[k])).join("")}</tr>`; }).join("")}</tbody></table></div>`;
   $("#view").onclick = e => {
@@ -549,9 +585,11 @@ function viewMatchup() {
   const P = m.p, Th = D.teams[h], Ta = D.teams[a];
   const HC = Object.keys(LOGLAB).filter(has);
   const avg = f => meetings.length ? meetings.reduce((s, x) => s + (f(x) ?? 0), 0) / meetings.length : null;
-  const cmp = [["Elo", Th.elo, Ta.elo, 0], ...(D.rich ? [["xG per match", Th.kpi.xg, Ta.kpi.xg, 2], ["xG against", Th.kpi.xga, Ta.kpi.xga, 2], ["PPDA (approx.)", Th.kpi.ppda, Ta.kpi.ppda, 1], ["Field tilt %", Th.kpi.field_tilt, Ta.kpi.field_tilt, 1], ["Points minus xPts", Th.kpi.pts_minus_xpts, Ta.kpi.pts_minus_xpts, 1]]
+  const cmp = [[EU() ? "Strength rating" : "Elo", Th.elo, Ta.elo, 0], ...(D.rich ? [["xG per match", Th.kpi.xg, Ta.kpi.xg, 2], ["xG against", Th.kpi.xga, Ta.kpi.xga, 2], ["PPDA (approx.)", Th.kpi.ppda, Ta.kpi.ppda, 1], ["Field tilt %", Th.kpi.field_tilt, Ta.kpi.field_tilt, 1], ["Points minus xPts", Th.kpi.pts_minus_xpts, Ta.kpi.pts_minus_xpts, 1]]
+    : EU() ? [["Goals per match", Th.kpi.goals_pm, Ta.kpi.goals_pm, 2], ["Conceded per match", Th.kpi.conceded_pm, Ta.kpi.conceded_pm, 2], ["Opponent-adjusted goal diff", Th.kpi.adj_gd, Ta.kpi.adj_gd, 2],
+        ["Domestic league", Th.domestic?.league ?? "No data", Ta.domestic?.league ?? "No data", -1], ["Domestic record", domLine(Th.domestic), domLine(Ta.domestic), -1]]
     : [["Shots per match", Th.kpi.shots, Ta.kpi.shots, 1], ["Shots on target", Th.kpi.sot_pm, Ta.kpi.sot_pm, 2], ["Shots on target against", Th.kpi.sot_against, Ta.kpi.sot_against, 2], ["Opponent-adjusted goal diff", Th.kpi.adj_gd, Ta.kpi.adj_gd, 2]]),
-    ["Goals 1st half / 2nd half", Th.timing ? fmt(Th.timing.goals_1h, 2) + " / " + fmt(Th.timing.goals_2h, 2) : null, Ta.timing ? fmt(Ta.timing.goals_1h, 2) + " / " + fmt(Ta.timing.goals_2h, 2) : null, -1]];
+    ...(Th.timing?.goals_1h != null || Ta.timing?.goals_1h != null ? [["Goals 1st half / 2nd half", Th.timing?.goals_1h != null ? fmt(Th.timing.goals_1h, 2) + " / " + fmt(Th.timing.goals_2h, 2) : null, Ta.timing?.goals_1h != null ? fmt(Ta.timing.goals_1h, 2) + " / " + fmt(Ta.timing.goals_2h, 2) : null, -1]] : [])];
   $("#view").innerHTML = `
   <section class="row between">
     <h2>Matchup</h2>
@@ -576,8 +614,8 @@ function viewMatchup() {
       <div class="chips">
         <span class="chip">Both score <b>${pct(P.p_btts)}</b></span>
         <span class="chip">Over 2.5 goals <b>${pct(P["p_total_goals_over_2.5"])}</b></span>
-        <span class="chip">Over 9.5 corners <b>${pct(P["p_total_corners_over_9.5"])}</b></span>
-        <span class="chip">Over 3.5 cards <b>${pct(P["p_total_cards_over_3.5"])}</b></span>
+        ${P["p_total_corners_over_9.5"] != null ? `<span class="chip">Over 9.5 corners <b>${pct(P["p_total_corners_over_9.5"])}</b></span>` : ""}
+        ${P["p_total_cards_over_3.5"] != null ? `<span class="chip">Over 3.5 cards <b>${pct(P["p_total_cards_over_3.5"])}</b></span>` : ""}
       </div>
       ${m.top_scores ? `<div><h3>Most likely scores</h3><div class="chips" style="margin-top:8px">${m.top_scores.map(([x, y, p]) => `<span class="chip">${x}-${y} <b>${pct(p)}</b></span>`).join("")}</div></div>` : ""}
       ${m.home.passes_curve ? `<div><h3>Passes by possession</h3>
@@ -593,13 +631,13 @@ function viewMatchup() {
     <tbody>${cmp.map(([l, x, y, d]) => `<tr><td class="l">${l}</td><td class="num">${d < 0 ? (x ?? "–") : fmt(x, d)}</td><td class="num">${d < 0 ? (y ?? "–") : fmt(y, d)}</td></tr>`).join("")}
     <tr><td class="l">Form</td><td>${formPills(Th.form)}</td><td>${formPills(Ta.form)}</td></tr>
     <tr><td class="l">Trend</td><td>${trendChip(Th.trend)}</td><td>${trendChip(Ta.trend)}</td></tr></tbody></table></div>
-  <div class="panel scroll"><h3>Past meetings since 2024/25 (${meetings.length})</h3>
+  <div class="panel scroll"><h3>Past meetings ${EU() ? "in this competition" : "since 2024/25"} (${meetings.length})</h3>
     ${meetings.length ? `<table><thead><tr><th class="l">Date</th><th class="l">Venue</th><th>Score</th>${D.rich ? "<th>xG</th>" : ""}${HC.map(c => `<th>${LOGLAB[c]}</th>`).join("")}</tr></thead><tbody>
       ${meetings.map(x => `<tr><td class="l num">${x.date}</td><td class="l">${esc(x.venue)}</td><td class="num"><b>${fmt(x.H("goals"), 0)}-${fmt(x.A("goals"), 0)}</b></td>${D.rich ? `<td class="num">${fmt(x.H("xg"), 1)}–${fmt(x.A("xg"), 1)}</td>` : ""}
         ${HC.map(st => `<td class="num">${fmt(x.H(st), 0)}–${fmt(x.A(st), 0)}</td>`).join("")}</tr>`).join("")}
       <tr><td class="l"><b>Average</b></td><td class="l note">${esc(short(h))}–${esc(short(a))}</td><td class="num">${fmt(avg(x => x.H("goals")), 1)}-${fmt(avg(x => x.A("goals")), 1)}</td>${D.rich ? `<td class="num">${fmt(avg(x => x.H("xg")), 1)}–${fmt(avg(x => x.A("xg")), 1)}</td>` : ""}
         ${HC.map(st => `<td class="num">${fmt(avg(x => x.H(st)), st === "passes" ? 0 : 1)}–${fmt(avg(x => x.A(st)), st === "passes" ? 0 : 1)}</td>`).join("")}</tr>
-      </tbody></table><p class="note" style="margin-top:8px">Each cell shows ${esc(short(h))} first and ${esc(short(a))} second, whatever the venue was.</p>` : `<p class="empty">These clubs have not met in the league since 2024/25.</p>`}
+      </tbody></table><p class="note" style="margin-top:8px">Each cell shows ${esc(short(h))} first and ${esc(short(a))} second, whatever the venue was.</p>` : `<p class="empty">These clubs have not met ${EU() ? "in this season's " + esc(D.league_name) : "in the league since 2024/25"}.</p>`}
   </div>`;
   const slider = $("#possSlider");
   if (slider) { const upd = () => { const ph = +slider.value, pa = 100 - ph; $("#possVal").textContent = ph + "%";
@@ -627,7 +665,7 @@ function matchupModels(m, h, a) {
     ["Win to nil", H, G.hwtn, A, G.awtn]];
   return `<div class="grid2">
     <div class="panel scroll"><h3>Model by model</h3>
-      <p class="note">Each model's own forecast. The blend is what the rest of the app shows. The goals in "What the model expects" come from the stats model. See the Model tab for how each one scores on matches it hadn't seen.</p>
+      <p class="note">Each model's own forecast. The blend is what the rest of the app shows. The goals in "What the model expects" come from the ${EU() ? "blend" : "stats model"}. See the Model tab for how each one scores on matches it hadn't seen.</p>
       <table style="margin-top:8px"><thead><tr><th class="l">Model</th><th>${H}</th><th>Draw</th><th>${A}</th><th>O2.5</th><th>BTTS</th><th>Exp. goals</th></tr></thead><tbody>
       ${order.map(k => { const v = m.models[k]; return `<tr${k === "blend" ? ' style="font-weight:700"' : ""}><td class="l" title="${esc(MODEL_HELP[k] || "")}">${MODEL_LAB[k] || k}</td>
         <td class="num">${pct(v[0])}</td><td class="num">${pct(v[1])}</td><td class="num">${pct(v[2])}</td><td class="num">${pct(v[3])}</td><td class="num">${pct(v[4])}</td><td class="num">${fmt(v[5], 1)}–${fmt(v[6], 1)}</td></tr>`; }).join("")}
@@ -653,14 +691,15 @@ function matchupModels(m, h, a) {
 const when = t => { const d = new Date(String(t).replace(" ", "T")); return isNaN(d) ? String(t).slice(0, 16) : d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
 function viewFixtures() {
   const fx = D.fixtures.slice().sort((x, y) => x.kickoff_time.localeCompare(y.kickoff_time));
+  if (!fx.length) { $("#view").innerHTML = `<h2>Next fixtures</h2><p class="empty">No ${esc(D.league_name)} matches in the next nine days.</p>`; return; }
   const byGw = {}; fx.forEach(f => (byGw[f.gameweek] ||= []).push(f));
   $("#view").innerHTML = `<h2>Next fixtures</h2>
-  <p class="note">The model's expectations for every match in the next nine days. Win, draw, goals and both-teams-score chances come from the blend of four match models, and the last two chips are the most likely scores. Times are in your time zone.</p>
-  ${Object.entries(byGw).map(([gw, list]) => `<div class="panel"><h3>Gameweek ${gw}</h3>
+  <p class="note">The model's expectations for every match in the next nine days. Win, draw, goals and both-teams-score chances come from the blend of ${EU() ? "the two European match models" : "four match models"}, and the last two chips are the most likely scores. Times are in your time zone.</p>
+  ${Object.entries(byGw).map(([gw, list]) => `<div class="panel"><h3>${EU() ? "Matchday" : "Gameweek"} ${gw}</h3>
     ${list.map(f => `<div class="fx"><div class="when">${esc(when(f.kickoff_time))}</div>
       <div class="teams"><span class="row" style="gap:8px">${badge(f.home_key)}${esc(f.home_name)} <span class="note">v</span> ${badge(f.away_key)}${esc(f.away_name)}</span>
-        <span class="mini">Goals ${fmt(f.home_goals, 2)}–${fmt(f.away_goals, 2)}${f.home_possession != null ? ` · Poss ${fmt(f.home_possession, 0)}–${fmt(f.away_possession, 0)}` : ""} · Corners ${fmt(f.home_corners, 1)}–${fmt(f.away_corners, 1)} · Cards ${fmt(f.home_cards, 1)}–${fmt(f.away_cards, 1)} · SoT ${fmt(f.home_shots_on_target, 1)}–${fmt(f.away_shots_on_target, 1)}</span>
-        <span class="chips"><span class="chip">1 <b>${pct(f.p_home_win)}</b></span><span class="chip">X <b>${pct(f.p_draw)}</b></span><span class="chip">2 <b>${pct(f.p_away_win)}</b></span><span class="chip">O2.5 <b>${pct(f["p_total_goals_over_2.5"])}</b></span><span class="chip">BTTS <b>${pct(f.p_btts)}</b></span><span class="chip">O9.5 corners <b>${pct(f["p_total_corners_over_9.5"])}</b></span>${topScores(f.top_scores).slice(0, 2).map(([x, y, p]) => `<span class="chip">${x}-${y} <b>${pct(p)}</b></span>`).join("")}</span></div>
+        <span class="mini">Goals ${fmt(f.home_goals, 2)}–${fmt(f.away_goals, 2)}${f.home_possession != null ? ` · Poss ${fmt(f.home_possession, 0)}–${fmt(f.away_possession, 0)}` : ""}${f.home_corners != null ? ` · Corners ${fmt(f.home_corners, 1)}–${fmt(f.away_corners, 1)} · Cards ${fmt(f.home_cards, 1)}–${fmt(f.away_cards, 1)} · SoT ${fmt(f.home_shots_on_target, 1)}–${fmt(f.away_shots_on_target, 1)}` : EU() ? ` · Ratings ${fmt(D.teams[f.home_key]?.elo, 0)}–${fmt(D.teams[f.away_key]?.elo, 0)}` : ""}</span>
+        <span class="chips"><span class="chip">1 <b>${pct(f.p_home_win)}</b></span><span class="chip">X <b>${pct(f.p_draw)}</b></span><span class="chip">2 <b>${pct(f.p_away_win)}</b></span><span class="chip">O2.5 <b>${pct(f["p_total_goals_over_2.5"])}</b></span><span class="chip">BTTS <b>${pct(f.p_btts)}</b></span>${f["p_total_corners_over_9.5"] != null ? `<span class="chip">O9.5 corners <b>${pct(f["p_total_corners_over_9.5"])}</b></span>` : ""}${topScores(f.top_scores).slice(0, 2).map(([x, y, p]) => `<span class="chip">${x}-${y} <b>${pct(p)}</b></span>`).join("")}</span></div>
       <div class="row"><button class="btn ghost" data-h="${f.home_key}" data-a="${f.away_key}" type="button">Matchup</button><button class="btn" data-v="${f.match_key}" type="button">Odds check</button></div></div>`).join("")}</div>`).join("")}`;
   $("#view").onclick = e => {
     const b = e.target.closest("[data-h]"); if (b) { state.home = b.dataset.h; state.away = b.dataset.a; save(); location.hash = "matchup"; return; }
@@ -729,6 +768,7 @@ function viewModel() {
       <td class="l"><span class="chip ${gain > 0 ? "good" : "bad"}">${sgn(gain * 100, 1)}%</span></td></tr>`;
   }).join("");
   const pr = R.passes, rx = R.result_1x2;
+  if (EU()) return viewModelEurope(R);
   $("#view").innerHTML = `<h2>How good is the model?</h2>
   <p class="note">Each model was trained on 2024/25 and 2025/26 only, then scored on all ${R.goals.test_rows / 2} league matches of ${SEASON()} so far, which it had not seen. Error is the average miss per team per match. The baseline is the team's own recent average for that stat.</p>
   <div class="panel scroll"><table>
@@ -742,16 +782,34 @@ function viewModel() {
   <p class="note">${pr ? `When the real possession figure is known, the passes model misses by about ${fmt(pr.test_mae_given_actual_possession, 0)} passes instead of ${fmt(pr.test_mae_given_predicted_possession, 0)}. That's why the matchup slider lets you set possession yourself. ` : ""}Single-match stats are noisy, so even a good model misses a fair amount on any one game.</p>`;
 }
 
+function viewModelEurope(R) {
+  const F = R.strength_fit || {}, LS = R.league_strength || [], PC = R.per_comp || {};
+  $("#view").innerHTML = `<h2>How good is the model?</h2>
+  <p class="note">European clubs play only a few European matches, so the main model also reads ${F.matches} matches from ${F.leagues} domestic leagues this season and compares the leagues through the ${F.european_matches} European results so far (all three competitions together). Each country's UEFA coefficient is a starting point for how strong its league is, and the results correct it.</p>
+  <div class="tiles">
+    <div class="tile"><div class="v">${fmt(R.test.blend.log_loss, 3)}</div><div class="k">Win/draw/loss log-loss (lower is better)</div></div>
+    <div class="tile"><div class="v">${fmt(R.test.base_rates.log_loss, 3)}</div><div class="k">Log-loss from base rates only</div></div>
+    <div class="tile"><div class="v">${pct(R.test.blend.accuracy)}</div><div class="k">Picked the right result</div></div>
+    <div class="tile"><div class="v">×${fmt(F.home_advantage_europe, 2)}</div><div class="k">Home goals boost in Europe</div></div>
+  </div>
+  ${matchModelsPanel(R)}
+  ${Object.keys(PC).length ? `<div class="panel scroll"><h3>By competition</h3><p class="note">The same back-test, split by competition. Small samples, so read the gaps loosely.</p><table style="margin-top:8px"><thead><tr><th class="l">Competition</th><th>Matches</th><th>Blend log-loss</th><th>Europe-only log-loss</th><th>Blend picked winner</th></tr></thead><tbody>
+    ${Object.entries(PC).map(([k, v]) => `<tr${k === D.league_key ? ' style="font-weight:700"' : ""}><td class="l">${{ ucl: "Champions League", uel: "Europa League", uecl: "Conference League" }[k]}</td><td class="num">${v.matches}</td><td class="num">${fmt(v.blend.log_loss, 3)}</td><td class="num">${fmt(v.europe_only.log_loss, 3)}</td><td class="num">${pct(v.blend.accuracy)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  ${LS.length ? `<div class="panel scroll"><h3>How the model ranks the leagues</h3><p class="note">Average strength rating of every club in each league (1500 = an average club in the European competitions). Built from the coefficient prior and this season's European results.</p>
+    <table style="margin-top:8px"><thead><tr><th class="l">#</th><th class="l">League</th><th>Avg rating</th><th>Clubs</th><th>In Europe</th></tr></thead><tbody>
+    ${LS.map(([l, v, n, e], i) => `<tr><td class="num">${i + 1}</td><td class="l">${esc(l)}</td><td class="num">${v}</td><td class="num">${n}</td><td class="num">${e}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  <p class="note">Not modelled: corners, cards, shots and possession (the feed has goals only for European matches), team news, rotation before big domestic games, and clubs with nothing left to play for. Single matches are noisy, so even a good model misses a fair amount.</p>`;
+}
 function matchModelsPanel(M) {
   const T = M.test, names = [...Object.keys(M.weights), "blend"], best = k => Math.min(...names.map(n => T[n]?.[k] ?? 9));
   const cellv = (n, k, d = 3) => { const v = T[n]?.[k]; return `<td class="num">${v === best(k) ? `<b style="color:var(--win)">${fmt(v, d)}</b>` : fmt(v, d)}</td>`; };
   return `<h2 style="margin-top:24px">Match outcome models</h2>
-  <p class="note">Four ways to turn past matches into a probability for every score, plus a blend. Each was scored on the ${M.test_matches} league matches of ${SEASON()} so far, walking forward one week at a time: refitted on everything before the week, then asked about the week's matches. Lower is better for every score; the best in each column is green.</p>
+  <p class="note">${EU() ? `Two ways to turn past matches into a probability for every score, plus a blend. Each was scored on all ${M.test_matches} European matches of ${SEASON()} so far, walking forward one week at a time: refitted on everything before the week, then asked about the week's matches. Blend weights and how hard club strengths are averaged were tuned on this same back-test, so treat it as a slightly flattering check.` : `Four ways to turn past matches into a probability for every score, plus a blend. Each was scored on the ${M.test_matches} league matches of ${SEASON()} so far, walking forward one week at a time: refitted on everything before the week, then asked about the week's matches.`} Lower is better for every score; the best in each column is green.</p>
   <div class="panel scroll"><table>
     <thead><tr><th class="l">Model</th><th class="l">How it works</th><th>Blend weight</th><th>1X2 log-loss</th><th>RPS</th><th>Picked winner</th><th>Over 2.5 log-loss</th><th>BTTS log-loss</th></tr></thead>
-    <tbody>${names.map(n => `<tr${n === "blend" ? ' style="font-weight:700"' : ""}><td class="l">${MODEL_LAB[n]}</td><td class="l note" style="white-space:normal;min-width:220px">${esc(MODEL_HELP[n])}</td>
+    <tbody>${names.map(n => `<tr${n === "blend" ? ' style="font-weight:700"' : ""}><td class="l">${MODEL_LAB[n]}</td><td class="l note" style="white-space:normal;min-width:220px">${esc(n === "blend" && EU() ? "Weighted average of the two, weights fitted on this season's back-test" : MODEL_HELP[n])}</td>
       <td class="num">${n === "blend" ? "–" : pct(M.weights[n])}</td>${cellv(n, "log_loss")}${cellv(n, "rps")}<td class="num">${pct(T[n].accuracy)}</td>${cellv(n, "over25_log_loss")}${cellv(n, "btts_log_loss")}</tr>`).join("")}
-    <tr><td class="l">Base rates</td><td class="l note" style="white-space:normal">Same league-average chances for every match (the bar to beat)</td><td class="num">–</td>
+    <tr><td class="l">Base rates</td><td class="l note" style="white-space:normal">${EU() ? "Same chances for every match, from the European results before that week" : "Same league-average chances for every match"} (the bar to beat)</td><td class="num">–</td>
       <td class="num">${fmt(T.base_rates.log_loss, 3)}</td><td class="num">${fmt(T.base_rates.rps, 3)}</td><td class="num">${pct(T.base_rates.accuracy)}</td><td class="num">${fmt(T.base_rates.over25_log_loss, 3)}</td><td class="num">${fmt(T.base_rates.btts_log_loss, 3)}</td></tr>
     </tbody></table></div>
   <p class="note">Log-loss punishes confident wrong calls. RPS (ranked probability score) also gives credit for being close: calling a draw when the home side wins is less wrong than calling an away win. "Picked winner" is how often the most likely outcome happened. With about ${M.test_matches} matches, differences under about 0.02 are within noise, which is why the blend keeps every model in.</p>
@@ -761,7 +819,8 @@ function matchModelsPanel(M) {
 }
 
 const cache = {};
-const DEFAULT_TEAM = { epl: ["arsenal", "chelsea"], laliga: ["real-madrid", "barcelona"], bundesliga: ["bayern-munich", "dortmund"], seriea: ["inter", "milan"], ligue1: ["psg", "marseille"] };
+const DEFAULT_TEAM = { epl: ["arsenal", "chelsea"], laliga: ["real-madrid", "barcelona"], bundesliga: ["bayern-munich", "dortmund"], seriea: ["inter", "milan"], ligue1: ["psg", "marseille"],
+  ucl: ["real-madrid", "bayern-munich"], uel: ["milan", "juventus"], uecl: ["ajax", "atalanta"] };
 function loadLeague(lg) {
   if (!DEFAULT_TEAM[lg]) lg = "epl";
   document.querySelectorAll("#leagues button").forEach(b => b.setAttribute("aria-pressed", b.dataset.league === lg));
@@ -771,6 +830,8 @@ function loadLeague(lg) {
   p.then(d => {
     cache[lg] = d; const changed = state.league !== lg; D = d; state.league = lg;
     if (changed || !D.teams[state.team]) { state.team = DEFAULT_TEAM[lg][0]; state.home = DEFAULT_TEAM[lg][0]; state.away = DEFAULT_TEAM[lg][1]; state.fx = null; }
+    if (state.jumpTeam && D.teams[state.jumpTeam]) state.team = state.jumpTeam;
+    state.jumpTeam = null;
     if (!D.teams[state.team]) state.team = D.order[0];
     if (!D.teams[state.home]) state.home = D.order[0];
     if (!D.teams[state.away]) state.away = D.order[1];
@@ -778,7 +839,8 @@ function loadLeague(lg) {
     if (!D.hit_rates) state.hitSplit = "season";
     save();
     $("#lgName").textContent = d.league_name;
-    $("#asof").innerHTML = `${SEASON()} season &middot; ${d.n_matches_season} matches up to ${esc(d.last_match)} &middot; models trained on ${d.n_matches_total} matches`;
+    $("#asof").innerHTML = d.europe ? `${SEASON()} &middot; ${d.n_matches_season} matches up to ${esc(d.last_match)} &middot; model reads ${d.report.strength_fit?.matches ?? d.n_matches_total} domestic and European matches`
+      : `${SEASON()} season &middot; ${d.n_matches_season} matches up to ${esc(d.last_match)} &middot; models trained on ${d.n_matches_total} matches`;
     $("#foot").innerHTML = `Data: ${d.sources.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`).join(", ")}. Predictions are model estimates, not guarantees. Bet responsibly.`;
     route();
   }).catch(err => { $("#view").innerHTML = `<p class="empty">The ${esc(lg)} data didn't load (${esc(err.message)}). Reload the page to try again.</p>`; });

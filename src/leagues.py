@@ -86,7 +86,7 @@ LEAGUES = {
         "name": "Ligue 1", "om": "FRA_1_ligue-1", "div": "F1",
         "teams": {
             "AJ Auxerre": ("auxerre", "Auxerre", "AUX"), "AS Monaco": ("monaco", "Monaco", "MON"),
-            "Angers SCO": ("angers", "Angers", "ANG"), "Estac Troyes": ("troyes", "Troyes", "TRO"),
+            "Angers SCO": ("angers", "Angers", "ANG"), "Estac Troyes": ("troyes", "Troyes", "TRO"), "ESTAC Troyes": ("troyes", "Troyes", "TRO"),
             "FC Lorient": ("lorient", "Lorient", "LOR"), "Havre Athletic Club": ("le-havre", "Le Havre", "HAC"),
             "LOSC Lille": ("lille", "Lille", "LIL"), "Le Mans FC": ("le-mans", "Le Mans", "LMS"),
             "OGC Nice": ("nice", "Nice", "NIC"), "Olympique Lyonnais": ("lyon", "Lyon", "OL"),

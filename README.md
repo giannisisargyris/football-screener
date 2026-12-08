@@ -3,12 +3,13 @@
 > **EuroLeague basketball** lives in [`basketball/`](basketball/README.md): same screener and
 > phone app, published at `<pages-url>/euroleague/` by the same workflow.
 
-Five leagues: Premier League, La Liga, Bundesliga, Serie A and Ligue 1, with a league
-switcher in the screener.
+Five leagues: Premier League, La Liga, Bundesliga, Serie A and Ligue 1, plus the three UEFA
+club competitions (Champions League, Europa League, Conference League), with a switcher in the screener.
 
 | League | Source | Stats |
 |---|---|---|
 | Premier League | [FPL Core Insights](https://github.com/olbauday/FPL-Core-Insights) + open-matchday for goal times and corners by half | Full: xG, possession, passes, tackles, pressing and everything below |
+| Champions League, Europa League, Conference League | [open-matchday](https://github.com/oladeeayo/open-matchday) for the European matches and 35 domestic first divisions (2026/27) | Goals and goal minutes only |
 | La Liga, Bundesliga, Serie A, Ligue 1 | [open-matchday](https://github.com/oladeeayo/open-matchday) for 2026/27 (daily, 00:00 UTC) + [Club-Football-Match-Data](https://github.com/xgabora/Club-Football-Match-Data) (football-data.co.uk) for 2024/25 and 2025/26 | Goals, shots, shots on target, fouls, corners, cards, half-time scores, goal minutes, corners by half |
 
 open-matchday is free for non-commercial use with attribution; the screener footer links every source.
@@ -57,6 +58,8 @@ Install on a phone:
 | `src/model.py` | `output/model_report.json`, `predictions.csv`, `matchup_matrix.json`, `elo.json` | Trains and evaluates the models, predicts the next two gameweeks |
 | `src/profiles.py` | `output/team_profiles.csv`, `screener_data.json` | Season profiles, home/away and opponent-tier splits, head-to-head records |
 | `src/value_bets.py ODDS.json` | `output/value_bets.csv`, `value_bets.json` | Optional: model vs bookmaker prices (see below) |
+| `src/build_europe.py` | `data/processed/europe/all_matches.csv`, `data/processed/<ucl/uel/uecl>/…` | European matches, fixtures, each club's domestic record (team names mapped in `src/europe.py`) |
+| `src/model_europe.py` | `output/<ucl/uel/uecl>/…` | Cross-league strength model, walk-forward back-test, predictions and matchup matrix |
 | `src/build_league.py` | `data/processed/<league>/…`, `data/processed/epl_timing.csv` | Same tables for the other four leagues (team names mapped in `src/leagues.py`) |
 | `screener/index.html` | | Static page reading `screener/data/<league>.json` |
 | `src/build_app.py` | `app/` | Installable phone app: page + manifest + icons + offline service worker + data |
@@ -125,6 +128,25 @@ Accuracy on the 2026/27 matches so far (trained on earlier seasons only, average
 miss per team per match) is in `output/model_report.json` and on the screener's
 Model tab. The models beat a team-average baseline on every stat. Win/draw/loss
 probabilities score a log-loss of 1.018 vs 1.073 from base rates alone.
+
+## European competitions
+
+The free feed has only scores and goal minutes for European matches, and a club plays five
+to eight of them before the knockouts. So `src/model_europe.py` fits one Poisson strength
+model on every 2026/27 match from the European clubs' domestic leagues (about 4,000) plus
+the European matches. Club attack and defence are shrunk toward their league; each league's
+strength is shrunk toward a prior from its country's (approximate) UEFA coefficient, and the
+European results set how much the prior counts and correct each league. A "Europe only" model
+on European matches alone is the yardstick, and the blend weights come from a walk-forward
+back-test (refit before each European week). On the 252 league-phase matches so far the blend
+scores a 1X2 log-loss of 0.939 against 1.035 from base rates. The shrinkage settings were tuned
+on that same back-test, so it's slightly flattering.
+
+Clubs from leagues open-matchday doesn't carry (Azerbaijan, Armenia, Serbia, Albania, Bosnia,
+Georgia, Andorra, Lithuania, Gibraltar, Latvia) are rated from European results and the
+coefficient alone. New clubs (knockout play-offs, next season) must be added to `TEAMS` in
+`src/europe.py`; `build_europe.py` stops and names them. Corners, cards and shots markets are
+not available for the European tabs.
 
 ## Joining with bookmaker odds
 
