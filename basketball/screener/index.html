@@ -178,10 +178,10 @@ footer a, .sub a, .note a { color: var(--for) }
 }
 
 .muted { color: var(--muted); font-size: 13px; font-weight: 600 }
-a.sport { text-decoration: none; align-self: center }
-a.sport span { font: 600 14px var(--display); padding: 7px 14px; border-radius: 999px; color: var(--muted) }
-a.sport span[aria-pressed="true"] { background: var(--accent); color: #fff }
-a.sport:hover span:first-child { color: var(--fg) }
+.sport { align-self: center }
+.sport a { font: 600 14px var(--display); padding: 7px 14px; border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; flex: none }
+.sport a[aria-current="page"] { background: var(--accent); color: #fff }
+.sport a:not([aria-current]):hover { color: var(--fg) }
 @media (max-width: 640px) { .seg.wrapm { flex-wrap: wrap; border-radius: 16px } }
 details.meet { border-top: 1px dashed var(--line); padding: 10px 0 }
 details.meet summary { cursor: pointer; font-weight: 600 }
@@ -194,8 +194,8 @@ details.meet .team-link { font-size: 13px }
     <svg class="ball" viewBox="0 0 64 64" aria-hidden="true">
   <defs><clipPath id="lc"><rect width="64" height="64" rx="15"/></clipPath></defs>
   <g clip-path="url(#lc)">
-    <rect width="64" height="64" fill="#e8650f"/>
-    <rect x="0" y="0" width="64" height="11" fill="#d85a0a"/><rect x="0" y="22" width="64" height="11" fill="#d85a0a"/><rect x="0" y="44" width="64" height="11" fill="#d85a0a"/>
+    <rect class="lg-bg" width="64" height="64" fill="#e8650f"/>
+    <rect class="lg-st" x="0" y="0" width="64" height="11" fill="#d85a0a"/><rect class="lg-st" x="0" y="22" width="64" height="11" fill="#d85a0a"/><rect class="lg-st" x="0" y="44" width="64" height="11" fill="#d85a0a"/>
     <path d="M8 64 V54 A24 24 0 0 1 56 54 V64" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.6"/>
     <path d="M24 64 V44 H40 V64" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.6"/>
     <circle cx="32" cy="44" r="7" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="1.6"/>
@@ -204,9 +204,9 @@ details.meet .team-link { font-size: 13px }
     <path d="M37.5 17 H56.5 M47 7.5 V26.5 M40.3 10.3 Q45 17 40.3 23.7 M53.7 10.3 Q49 17 53.7 23.7" fill="none" stroke="#1b1f3b" stroke-width="1.5"/>
   </g>
 </svg>
-    <div><h1>EuroLeague <span class="hl">Screener</span></h1><div class="sub" id="asof">Loading game data…</div></div>
+    <div><h1><span id="lgname">EuroLeague</span> <span class="hl">Screener</span></h1><div class="sub" id="asof">Loading game data…</div></div>
   </div>
-  <a class="seg leagues sport" href="https://giannisisargyris.github.io/football-screener/" aria-label="Open the football screener"><span>⚽ Football</span><span aria-pressed="true">🏀 EuroLeague</span></a>
+  <nav class="seg leagues sport" id="sports" aria-label="Screeners"><a href="https://giannisisargyris.github.io/football-screener/">⚽ Football</a><a data-k="euroleague" href="https://giannisisargyris.github.io/football-screener/euroleague/">🏀 EuroLeague</a><a data-k="nba" href="https://giannisisargyris.github.io/football-screener/nba/">🏀 NBA</a></nav>
 </div></header>
 <nav class="tabs" aria-label="Views"><div class="wrap" id="tabs">
   <a href="#table">Standings</a><a href="#team">Team</a><a href="#players">Players</a><a href="#kpis">KPIs</a><a href="#hitrates">Hit rates</a><a href="#matchup">Matchup</a><a href="#fixtures">Fixtures</a><a href="#model">Model</a>
@@ -229,17 +229,23 @@ function Phi(x) { const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
 const phi = x => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
 const MODEL_LAB = { ratings: "Ratings", elo: "Elo", stats: "Stats model", blend: "Blend", baseline: "Home-court baseline" };
 const MODEL_HELP = {
-  ratings: "Points per 100 possessions for and against per club, adjusted for opponents and home court, times expected pace",
+  ratings: "Points per 100 possessions for and against per team, adjusted for opponents and home court, times expected pace",
   elo: "Results-based rating that counts margin of victory; the rating gap converts to a points margin",
   stats: "Ridge + gradient boosting on each team's recent four factors, ratings, pace and Elo",
   blend: "Weighted average of the three, weights fitted on last season's second half",
   baseline: "Every home team wins by last season's average home margin; totals at the recent league average" };
 
-let D = null;
+let D = null, C = {};
+/* league wording: the page serves the EuroLeague and the NBA; D.cfg says which */
+const CFG_DEFAULT = { key: "euroleague", name: "EuroLeague", reg_min: 40, team_word: "Club", eff_label: "PIR", eff_help: "PIR is the EuroLeague performance index rating.", rounds: true, conferences: false };
+const DATA_KEY = /\/nba(\/|$)/.test(location.pathname) ? "nba" : "euroleague";
+let LS_KEY = DATA_KEY === "nba" ? "nba-screener" : "el-screener";
+const tw = () => C.team_word, tl = () => C.team_word.toLowerCase();
+/* a game's slot: "Round 12" in the EuroLeague, the date in the NBA */
+const slot = (f, long) => f.phase !== "RS" ? ({ PI: "Play-in", PO: "Playoffs", FF: "Final Four" }[f.phase] || f.phase) : C.rounds ? (long ? "Round " : "R") + f.round : long ? new Date(f.kickoff_utc).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) : (f.date || "").slice(5);
 const state = { team: "OLY", home: "OLY", away: "PAN", split: "season", sortKey: "w", sortDir: -1, kpiSort: "adj_net", kpiDir: -1, kpiGroup: "all",
   hitSplit: "season", hitGroup: "results", player: null, pSplit: "season", pTeam: "all", pMin: 3, pSort: "pts", pDir: -1, prop: "pts", propLine: null, priceMarket: "home", priceLine: 0, priceOdds: "" };
-try { Object.assign(state, JSON.parse(localStorage.getItem("el-screener") || "{}")); } catch (e) {}
-const save = () => { try { localStorage.setItem("el-screener", JSON.stringify({ team: state.team, home: state.home, away: state.away, split: state.split, hitSplit: state.hitSplit, hitGroup: state.hitGroup, kpiGroup: state.kpiGroup, player: state.player, pTeam: state.pTeam, pSplit: state.pSplit, pMin: state.pMin })); } catch (e) {} };
+const save = () => { try { localStorage.setItem(LS_KEY, JSON.stringify({ conf: state.conf, team: state.team, home: state.home, away: state.away, split: state.split, hitSplit: state.hitSplit, hitGroup: state.hitGroup, kpiGroup: state.kpiGroup, player: state.player, pTeam: state.pTeam, pSplit: state.pSplit, pMin: state.pMin })); } catch (e) {} };
 
 const name = k => D.teams[k]?.name ?? k;
 const short = k => D.teams[k]?.short || k;
@@ -289,7 +295,8 @@ function goMatch(h, a) { state.home = h; state.away = a; save(); if (location.ha
 const SPLITS = { season: "All", home: "Home", away: "Away", last5: "Last 5", last10: "Last 10" };
 function viewTable() {
   const sp = state.split;
-  const rows = D.order.map((k, i) => { const p = D.teams[k], s = p[sp] || {};
+  const order = C.conferences && state.conf && state.conf !== "all" ? D.order.filter(k => D.teams[k].conf === state.conf) : D.order;
+  const rows = order.map((k, i) => { const p = D.teams[k], s = p[sp] || {};
     return { k, pos: i + 1, played: s.played, w: s.w, l: s.l, wpct: s.played ? s.w / s.played : null, pf: s.played ? s.pf / s.played : null, pa: s.played ? s.pa / s.played : null,
       diff: s.played ? s.margin : null, ortg: s.ortg, drtg: s.drtg, net: s.net, pace: s.pace, adj: p.ratings?.net, elo: p.elo, trend: p.trend?.delta, form: p.form, streak: p.streak }; });
   const key = state.sortKey, dir = state.sortDir;
@@ -300,9 +307,10 @@ function viewTable() {
     <h2>Standings and ratings</h2>
     <div class="seg" role="group" aria-label="Games">${Object.entries(SPLITS).map(([x, l]) => `<button data-split="${x}" aria-pressed="${x === sp}">${l}</button>`).join("")}</div>
   </section>
-  <p class="note">${D.season_label} regular season after ${D.rounds_played} rounds. Points are per game; ratings are points per 100 possessions. "Adj" is net rating adjusted for opponents and home court. Click a column to sort, or a club to open its profile.</p>
+  <p class="note">${D.season_label} season${C.rounds ? `, regular season after ${D.rounds_played} rounds` : `, ${D.games_this_season} games`}. ${C.conferences ? "Ordered by win percentage. " : ""}Points are per game; ratings are points per 100 possessions. "Adj" is net rating adjusted for opponents and home court. Click a column to sort, or a ${tl()} to open its profile.</p>
+  ${C.conferences ? `<div class="seg" role="group" aria-label="Conference" style="margin-bottom:10px">${[["all", "League"], ["East", "East"], ["West", "West"]].map(([x, l]) => `<button data-conf="${x}" aria-pressed="${x === (state.conf || "all")}">${l}</button>`).join("")}</div>` : ""}
   <div class="panel scroll"><table>
-    <thead><tr>${th("pos", "#", "l")}${th("name", "Club", "l")}${th("played", "P")}${th("w", "W")}${th("l", "L")}${th("wpct", "Win%")}${th("pf", "PF")}${th("pa", "PA")}${th("diff", "+/-")}
+    <thead><tr>${th("pos", "#", "l")}${th("name", tw(), "l")}${th("played", "P")}${th("w", "W")}${th("l", "L")}${th("wpct", "Win%")}${th("pf", "PF")}${th("pa", "PA")}${th("diff", "+/-")}
       ${th("ortg", "ORtg", "", "Points scored per 100 possessions")}${th("drtg", "DRtg", "", "Points allowed per 100 possessions")}${th("net", "Net")}${th("adj", "Adj", "", "Adjusted net rating")}${th("pace", "Pace")}${th("elo", "Elo")}
       <th class="l">Form</th>${th("trend", "Trend", "l")}</tr></thead>
     <tbody>${rows.map(r => `<tr><td class="num">${r.pos}</td><td class="l">${tlink(r.k)}</td>
@@ -319,6 +327,7 @@ function viewTable() {
     const t = e.target.closest("[data-team]"); if (t) return goTeam(t.dataset.team);
     const s = e.target.closest("[data-sort]"); if (s) { const k = s.dataset.sort; state.sortDir = state.sortKey === k ? -state.sortDir : (["name", "pos", "l", "pa", "drtg"].includes(k) ? 1 : -1); state.sortKey = k; return viewTable(); }
     const b = e.target.closest("[data-split]"); if (b) { state.split = b.dataset.split; save(); viewTable(); }
+    const c = e.target.closest("[data-conf]"); if (c) { state.conf = c.dataset.conf; save(); viewTable(); }
   };
 }
 function leaderboard(key, dir, n = 5) {
@@ -378,7 +387,7 @@ const STAT_LABEL = { pts: "Points", reb: "Rebounds", oreb: "Off. rebounds", dreb
   fouls_drawn: "Fouls drawn", fg2_pct: "2-point %", fg3_pct: "3-point %", ft_pct: "Free-throw %", fg3a: "3-point attempts", fta: "Free throws att.", efg: "eFG%", ts: "True shooting %",
   tov_pct: "Turnover %", orb_pct: "Off. rebound %", ftr: "Free-throw rate", three_rate: "3-point rate", ast_rate: "Assist rate" };
 const PROFILE_STATS = ["pts", "efg", "fg2_pct", "fg3_pct", "fg3a", "ft_pct", "fta", "reb", "oreb", "ast", "tov", "stl", "blk", "pf"];
-const rankCls = (r, n = 20) => r <= 3 ? "top" : r > n - 3 ? "bottom" : "";
+const rankCls = (r, n = D.order.length) => r <= 3 ? "top" : r > n - 3 ? "bottom" : "";
 function statBars(p, side) {
   const s = p.season[side]; if (!s) return "";
   return PROFILE_STATS.map(st => {
@@ -402,7 +411,7 @@ function splitTable(rows) {
 function viewTeam() {
   const k = D.teams[state.team] ? state.team : D.order[0], p = D.teams[k], s = p.season, K = p.kpi, R = p.kpi_rank || {};
   const cur = p.matches.filter(m => m.season === D.season);
-  const pts = cur.map(m => ({ xl: "R" + m.round, tl: `R${m.round} ${m.home ? "vs" : "at"} ${name(m.opp)} (${m.pts}-${m.opp_pts}${m.ot ? " OT" : ""})`, net5: m.net5, elo: m.elo, ortg: m.ortg, drtg: m.drtg }));
+  const pts = cur.map(m => ({ xl: slot(m), tl: `${slot(m)} ${m.home ? "vs" : "at"} ${name(m.opp)} (${m.pts}-${m.opp_pts}${m.ot ? " OT" : ""})`, net5: m.net5, elo: m.elo, ortg: m.ortg, drtg: m.drtg }));
   const kpiCard = keys => keys.map(key => { const m = D.kpi_meta[key];
     return `<div class="lb-row" style="grid-template-columns:1fr auto 44px" data-tip="${esc(m.help)}"><span>${esc(m.label)}</span><span class="val">${fmt(K[key], m.dp)}</span><span class="rank ${rankCls(R[key])}">#${R[key] ?? "–"}</span></div>`; }).join("");
   const groups = {}; Object.entries(D.kpi_meta).forEach(([key, m]) => (groups[m.group] ||= []).push(key));
@@ -411,14 +420,14 @@ function viewTeam() {
   $("#view").innerHTML = `
   <section class="row between">
     <div class="row">${badge(k, true)}<div><h2>${esc(p.name)}</h2><div class="row" style="gap:8px;margin-top:4px">${formPills(p.form)} ${trendChip(p.trend)} ${p.streak ? `<span class="chip">Streak <b>${p.streak}</b></span>` : ""}</div></div></div>
-    <label class="ctl" for="teamSel">Club<select id="teamSel">${teamOpts(k)}</select></label>
+    <label class="ctl" for="teamSel">${tw()}<select id="teamSel">${teamOpts(k)}</select></label>
   </section>
   <div class="tiles">
     <div class="tile sun"><div class="v">${s.w ?? 0}-${s.l ?? 0}</div><div class="k">Record, ${pos}${["th", "st", "nd", "rd"][(pos % 100 > 10 && pos % 100 < 14) ? 0 : pos % 10] || "th"} place</div></div>
     <div class="tile"><div class="v">${sgn(s.net)}</div><div class="k">Net rating (ORtg ${fmt(s.ortg)} / DRtg ${fmt(s.drtg)})</div></div>
     <div class="tile"><div class="v">${sgn(p.ratings?.net)}</div><div class="k">Adjusted net rating</div></div>
     <div class="tile"><div class="v">${fmt(s.for?.pts)}–${fmt(s.against?.pts)}</div><div class="k">Points for–against per game</div></div>
-    <div class="tile"><div class="v">${fmt(s.pace)}</div><div class="k">Pace (possessions / 40)</div></div>
+    <div class="tile"><div class="v">${fmt(s.pace)}</div><div class="k">Pace (possessions / ${C.reg_min})</div></div>
     <div class="tile"><div class="v">${fmt(p.elo, 0)}</div><div class="k">Elo, #${R.elo ?? "–"}</div></div>
   </div>
   ${pts.length > 1 ? `<div class="grid2">
@@ -435,8 +444,8 @@ function viewTeam() {
   <div class="grid3">${Object.entries(groups).map(([g, keys]) => `<div class="panel"><span class="group-tag">${esc(g)}</span><div class="lb" style="margin-top:10px">${kpiCard(keys)}</div></div>`).join("")}</div>
   ${fx.length ? `<div class="panel"><h3>Next games</h3>${fx.map(fixtureRow).join("")}</div>` : ""}
   ${rosterPanel(k)}
-  <div class="panel scroll"><h3>Games this season</h3><table><thead><tr><th class="l">Date</th><th class="l">Rd</th><th class="l">Opponent</th><th>Score</th><th class="l">Result</th><th>Pace</th><th>ORtg</th><th>DRtg</th><th>Elo</th></tr></thead><tbody>
-    ${[...cur].reverse().map(m => `<tr><td class="l num">${m.date}</td><td class="l num">${m.phase === "RS" ? m.round : m.phase}</td><td class="l">${m.home ? "vs" : "at"} ${tlink(m.opp)}</td><td class="num">${m.pts}-${m.opp_pts}${m.ot ? " OT" : ""}</td>
+  <div class="panel scroll"><h3>Games this season</h3><table><thead><tr><th class="l">Date</th>${C.rounds ? `<th class="l">Rd</th>` : ""}<th class="l">Opponent</th><th>Score</th><th class="l">Result</th><th>Pace</th><th>ORtg</th><th>DRtg</th><th>Elo</th></tr></thead><tbody>
+    ${[...cur].reverse().map(m => `<tr><td class="l num">${m.date}</td>${C.rounds ? `<td class="l num">${m.phase === "RS" ? m.round : m.phase}</td>` : ""}<td class="l">${m.home ? "vs" : "at"} ${tlink(m.opp)}</td><td class="num">${m.pts}-${m.opp_pts}${m.ot ? " OT" : ""}</td>
       <td class="l"><span class="pill ${m.pts > m.opp_pts ? "W" : "L"}">${m.pts > m.opp_pts ? "W" : "L"}</span></td><td class="num">${fmt(m.pace)}</td><td class="num">${fmt(m.ortg)}</td><td class="num">${fmt(m.drtg)}</td><td class="num">${fmt(m.elo, 0)}</td></tr>`).join("")}</tbody></table></div>`;
   $("#teamSel").onchange = e => goTeam(e.target.value);
   $("#view").onclick = e => { const f = e.target.closest("[data-match]"); if (f) { const [h, a] = f.dataset.match.split("|"); return goMatch(h, a); }
@@ -461,7 +470,7 @@ function viewKpis() {
   <section class="row between"><h2>KPIs</h2>
     <div class="seg wrapm" role="group" aria-label="KPI group">${groups.map(x => `<button data-group="${x}" aria-pressed="${x === g}">${x === "all" ? "All" : esc(x)}</button>`).join("")}</div></section>
   <p class="note">${D.season_label} season. Ratings and four factors are per 100 possessions or percentages. Green is good, coral is bad. Hover a column name for its definition.</p>
-  <div class="panel scroll"><table><thead><tr><th class="l">Club</th>${keys.map(k => `<th class="sort" data-sort="${k}" title="${esc(D.kpi_meta[k].help)}"${k === key ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${esc(D.kpi_meta[k].label)}${k === key ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+  <div class="panel scroll"><table><thead><tr><th class="l">${tw()}</th>${keys.map(k => `<th class="sort" data-sort="${k}" title="${esc(D.kpi_meta[k].help)}"${k === key ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${esc(D.kpi_meta[k].label)}${k === key ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
   <tbody>${rows.map(r => `<tr><td class="l">${tlink(r.k)}</td>${keys.map(k => `<td class="num" style="${shade(k, r[k])}">${fmt(r[k], D.kpi_meta[k].dp)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   $("#view").onclick = e => {
     const t = e.target.closest("[data-team]"); if (t) return goTeam(t.dataset.team);
@@ -479,7 +488,7 @@ function hitCols() {
     team: L.team.map(l => [`pts_o${l}`, `Scores o${l}`]),
     opp: L.team.map(l => [`opp_o${l}`, `Allows o${l}`]),
   };
-  if (D.has_quarters) g.halves = [["h1_win", "Wins 1st half"], ["h1_win_game_win", "Wins 1H and game"], ["q1_win", "Wins Q1"], ["h1_tot_o80.5", "1H total o80.5"]];
+  if (D.has_quarters) { const h1 = L.h1_total ?? 80.5; g.halves = [["h1_win", "Wins 1st half"], ["h1_win_game_win", "Wins 1H and game"], ["q1_win", "Wins Q1"], [`h1_tot_o${h1}`, `1H total o${h1}`]]; }
   return g;
 }
 function viewHit() {
@@ -493,7 +502,7 @@ function viewHit() {
       <div class="seg" role="group" aria-label="Games">${[["season", "Season"], ["home", "Home"], ["away", "Away"], ["last10", "Last 10"], ["prev", D.prev_label]].map(([x, l]) => `<button data-hs="${x}" aria-pressed="${x === sp}">${l}</button>`).join("")}</div>
     </div></section>
   <p class="note">How often each outcome happened in a team's games. Totals include overtime, as bookmakers settle them. Small samples swing a lot: check the game count.</p>
-  <div class="panel scroll"><table><thead><tr><th class="l">Club</th><th>Games</th>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead>
+  <div class="panel scroll"><table><thead><tr><th class="l">${tw()}</th><th>Games</th>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead>
   <tbody>${rows.map(r => `<tr><td class="l">${tlink(r.k)}</td><td class="num">${r.h.n}</td>${cols.map(c => r.h.n ? cell(r.h[c[0]]) : `<td class="num">–</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   $("#view").onclick = e => {
     const t = e.target.closest("[data-team]"); if (t) return goTeam(t.dataset.team);
@@ -569,7 +578,7 @@ function viewMatchup() {
   $("#view").innerHTML = `
   <section class="row between"><h2>Matchup</h2>
     <div class="row"><label class="ctl">Home<select id="hSel">${teamOpts(h)}</select></label><button class="btn ghost" id="swap" aria-label="Swap home and away" style="align-self:end">⇄</button><label class="ctl">Away<select id="aSel">${teamOpts(a)}</select></label></div></section>
-  <p class="note">${fx ? `Scheduled: ${kickoff(fx.kickoff_utc)}, round ${fx.round}. ` : "Any pairing, with the first club at home. "}Probabilities come from the blended model; fair odds have no bookmaker margin. Spreads and totals use a normal spread of ±${fmt(D.model.sd_margin)} points for the margin and ±${fmt(D.model.sd_total)} for the total, measured on past predictions.</p>
+  <p class="note">${fx ? `Scheduled: ${kickoff(fx.kickoff_utc)}${C.rounds && fx.phase === "RS" ? `, round ${fx.round}` : ""}${fx.note ? `, ${esc(fx.note)}` : ""}${fx.neutral ? " (neutral court: the model still gives the listed home team home court)" : ""}. ` : `Any pairing, with the first ${tl()} at home. `}Probabilities come from the blended model; fair odds have no bookmaker margin. Spreads and totals use a normal spread of ±${fmt(D.model.sd_margin)} points for the margin and ±${fmt(D.model.sd_total)} for the total, measured on past predictions.</p>
   ${P ? matchPanels(h, a, P) : `<p class="empty">No prediction for this pairing.</p>`}
   ${vsPanel(h, a)}${keyPlayers(h, a)}${h2hPanel(h, a)}`;
   $("#hSel").onchange = e => goMatch(e.target.value, e.target.value === a ? h : a);
@@ -589,7 +598,7 @@ function refreshPrice(h, a, P) {
 }
 
 /* ---------- Players ---------- */
-const PCOLS = [["gp", "GP", 0], ["min", "MIN", 1], ["pts", "PTS", 1], ["reb", "REB", 1], ["ast", "AST", 1], ["stl", "STL", 1], ["blk", "BLK", 1], ["tov", "TOV", 1],
+let PCOLS = [["gp", "GP", 0], ["min", "MIN", 1], ["pts", "PTS", 1], ["reb", "REB", 1], ["ast", "AST", 1], ["stl", "STL", 1], ["blk", "BLK", 1], ["tov", "TOV", 1],
   ["fg3m", "3PM", 1], ["fg3_pct", "3P%", 1], ["fg2_pct", "2P%", 1], ["ft_pct", "FT%", 1], ["ts", "TS%", 1], ["pir", "PIR", 1], ["pm", "+/-", 1]];
 const PSPLIT = () => ({ season: D.season_label, last5: "Last 5", prev: D.prev_label });
 const plink = pid => `<button class="team-link" data-player="${pid}"><span class="tn" style="max-width:none">${esc(D.players[pid].name)}</span></button>`;
@@ -599,7 +608,7 @@ function playerTable(ids, sp, key, dir, compact) {
   const rows = ids.map(id => ({ id, p: D.players[id], s: D.players[id][sp] })).filter(r => r.s);
   rows.sort((a, b) => key === "name" ? a.p.name.localeCompare(b.p.name) * dir : ((a.s[key] ?? -1e9) - (b.s[key] ?? -1e9)) * dir);
   const th = (k, l) => `<th class="sort" data-psort="${k}"${k === key ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${l}${k === key ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`;
-  return `<table><thead><tr><th class="sort l" data-psort="name">Player</th>${compact ? "" : `<th class="l">Club</th>`}${cols.map(c => th(c[0], c[1])).join("")}</tr></thead><tbody>
+  return `<table><thead><tr><th class="sort l" data-psort="name">Player</th>${compact ? "" : `<th class="l">${tw()}</th>`}${cols.map(c => th(c[0], c[1])).join("")}</tr></thead><tbody>
     ${rows.map(r => `<tr><td class="l">${plink(r.id)}</td>${compact ? "" : `<td class="l">${badge(r.p.team)}</td>`}${cols.map(c => `<td class="num">${c[0] === "pm" ? sgn(r.s[c[0]]) : fmt(r.s[c[0]], c[2])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 function viewPlayers() {
@@ -611,10 +620,10 @@ function viewPlayers() {
   <section class="row between"><h2>Players</h2>
     <div class="row">
       <div class="seg" role="group" aria-label="Games">${Object.entries(PSPLIT()).map(([x, l]) => `<button data-ps="${x}" aria-pressed="${x === sp}">${esc(l)}</button>`).join("")}</div>
-      <label class="ctl">Club<select id="pTeam"><option value="all">All clubs</option>${teamOpts(team)}</select></label>
-      <label class="ctl">Min. games<input id="pMin" type="number" min="1" max="40" value="${minGp}"></label>
+      <label class="ctl">${tw()}<select id="pTeam"><option value="all">All ${tl()}s</option>${teamOpts(team)}</select></label>
+      <label class="ctl">Min. games<input id="pMin" type="number" min="1" max="82" value="${minGp}"></label>
     </div></section>
-  <p class="note">Per-game averages for players on this season's rosters (${ids.length} shown). ${sp === "prev" ? `${D.prev_label} numbers include games for other clubs. ` : ""}PIR is the EuroLeague performance index rating. Click a column to sort, or a player for game log, prop hit rates and record against each club.</p>
+  <p class="note">Per-game averages for players on this season's rosters (${ids.length} shown). ${sp === "prev" ? `${D.prev_label} numbers include games for other ${tl()}s. ` : ""}${esc(C.eff_help)} Click a column to sort, or a player for game log, prop hit rates and record against each ${tl()}.</p>
   <div class="panel scroll">${playerTable(ids, sp, state.pSort, state.pDir)}</div>`;
   $("#pTeam").onchange = e => { state.pTeam = e.target.value; save(); viewPlayers(); };
   $("#pMin").onchange = e => { state.pMin = Math.max(1, +e.target.value || 1); save(); viewPlayers(); };
@@ -627,6 +636,7 @@ function viewPlayers() {
 /* log columns: date, opp, home, min, pts, reb, ast, stl, blk, tov, fg3m, fg3a, ftm, fta, pir, +/-, started */
 const PROPS = { pts: ["Points", g => g[4]], reb: ["Rebounds", g => g[5]], ast: ["Assists", g => g[6]], fg3m: ["Threes made", g => g[10]],
   pra: ["Pts+Reb+Ast", g => g[4] + g[5] + g[6]], pr: ["Pts+Reb", g => g[4] + g[5]], pa: ["Pts+Ast", g => g[4] + g[6]], stl_blk: ["Steals+Blocks", g => g[7] + g[8]], pir: ["PIR", g => g[14]] };
+const extraProps = () => C.key === "nba" ? { pr: PROPS.pr, pa: PROPS.pa, ra: ["Reb+Ast", g => g[5] + g[6]] } : {};
 function viewPlayer() {
   const pid = D.players[state.player] ? state.player : Object.keys(D.players).filter(x => (D.players[x].season?.gp ?? 0) >= 3).sort((a, b) => D.players[b].season.pts - D.players[a].season.pts)[0];
   const P = D.players[pid]; if (!P) { location.hash = "players"; return; }
@@ -649,7 +659,7 @@ function viewPlayer() {
   </section>
   <div class="tiles">
     ${tile(fmt(s?.pts), `Points (last 5: ${fmt(l5?.pts)})`, "sun")}${tile(fmt(s?.reb), `Rebounds (last 5: ${fmt(l5?.reb)})`)}${tile(fmt(s?.ast), `Assists (last 5: ${fmt(l5?.ast)})`)}
-    ${tile(fmt(s?.min), `Minutes (last 5: ${fmt(l5?.min)})`)}${tile(`${fmt(s?.fg3m)} / ${fmt(s?.fg3_pct, 0)}%`, "Threes made per game / 3P%")}${tile(fmt(s?.pir), `PIR (${D.prev_label}: ${fmt(P.prev?.pir)})`)}
+    ${tile(fmt(s?.min), `Minutes (last 5: ${fmt(l5?.min)})`)}${tile(`${fmt(s?.fg3m)} / ${fmt(s?.fg3_pct, 0)}%`, "Threes made per game / 3P%")}${tile(fmt(s?.pir), `${C.eff_label} (${D.prev_label}: ${fmt(P.prev?.pir)})`)}
   </div>
   <div class="panel">
     <div class="row between"><h3>Prop hit rates</h3>
@@ -666,10 +676,10 @@ function viewPlayer() {
   <div class="grid2">
     <div class="panel scroll"><h3>Averages</h3><table><thead><tr><th class="l"></th>${PCOLS.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead><tbody>
       ${[[D.season_label, s], ["Last 5", l5], [D.prev_label, P.prev]].map(([l, x]) => `<tr><td class="l"><b>${esc(l)}</b></td>${PCOLS.map(c => `<td class="num">${x ? (c[0] === "pm" ? sgn(x[c[0]]) : fmt(x[c[0]], c[2])) : "–"}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-    <div class="panel scroll"><h3>Against each club</h3><p class="note">All games in the data (from ${D.prev_label}), including for former clubs.</p><table><thead><tr><th class="l">Opponent</th><th>GP</th><th>PTS</th><th>REB</th><th>AST</th><th>PIR</th></tr></thead><tbody>
+    <div class="panel scroll"><h3>Against each ${tl()}</h3><p class="note">All games in the data (from ${D.prev_label}), including for former ${tl()}s.</p><table><thead><tr><th class="l">Opponent</th><th>GP</th><th>PTS</th><th>REB</th><th>AST</th><th>${C.eff_label}</th></tr></thead><tbody>
       ${Object.entries(P.vs).sort((a, b) => b[1][1] - a[1][1]).map(([o, v]) => `<tr${o === nextOpp ? ' style="background:var(--sun-soft)"' : ""}><td class="l">${D.teams[o] ? tlink(o) : esc(o)}</td><td class="num">${v[0]}</td><td class="num">${fmt(v[1])}</td><td class="num">${fmt(v[2])}</td><td class="num">${fmt(v[3])}</td><td class="num">${fmt(v[4])}</td></tr>`).join("")}</tbody></table></div>
   </div>
-  <div class="panel scroll"><h3>Game log</h3><table><thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>TOV</th><th>3PM-A</th><th>FTM-A</th><th>PIR</th><th>+/-</th></tr></thead><tbody>
+  <div class="panel scroll"><h3>Game log</h3><table><thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>TOV</th><th>3PM-A</th><th>FTM-A</th><th>${C.eff_label}</th><th>+/-</th></tr></thead><tbody>
     ${[...P.log].reverse().map(g => `<tr><td class="l num">${g[0]}${g[16] ? "" : ' <span class="muted">bench</span>'}</td><td class="l">${g[2] ? "vs" : "at"} ${tlink(g[1])}</td><td class="num">${g[3] ? fmt(g[3], 0) : "DNP"}</td><td class="num"><b>${g[4]}</b></td><td class="num">${g[5]}</td><td class="num">${g[6]}</td><td class="num">${g[7]}</td><td class="num">${g[8]}</td><td class="num">${g[9]}</td><td class="num">${g[10]}-${g[11]}</td><td class="num">${g[12]}-${g[13]}</td><td class="num">${g[14]}</td><td class="num">${sgn(g[15], 0)}</td></tr>`).join("")}</tbody></table></div>`;
   $("#plSel").onchange = e => goPlayer(e.target.value);
   $("#propSel").onchange = e => { state.prop = e.target.value; state.propLine = null; viewPlayer(); };
@@ -689,7 +699,7 @@ function keyPlayers(h, a) {
     return `<div><div class="row" style="gap:8px;margin-bottom:6px">${badge(t)}<b>${esc(name(t))}</b></div><table><thead><tr><th class="l">Player</th><th>PTS</th><th>REB</th><th>AST</th><th title="Average against ${esc(name(o))} in all games in the data">vs ${esc(o)} PTS</th><th>GP</th></tr></thead><tbody>
       ${ids.map(id => { const p = D.players[id], v = p.vs[o]; return `<tr><td class="l">${plink(id)}</td><td class="num">${fmt(p.season.pts)}</td><td class="num">${fmt(p.season.reb)}</td><td class="num">${fmt(p.season.ast)}</td>
         <td class="num">${v ? `<b>${fmt(v[1])}</b>` : "–"}</td><td class="num">${v ? v[0] : 0}</td></tr>`; }).join("")}</tbody></table></div>`; };
-  return `<div class="panel scroll"><h3>Key players</h3><p class="note">Top seven by minutes this season, with their scoring against this opponent in past games (all seasons in the data, any club).</p><div class="grid2" style="margin-top:10px">${side(h, a)}${side(a, h)}</div></div>`;
+  return `<div class="panel scroll"><h3>Key players</h3><p class="note">Top seven by minutes this season, with their scoring against this opponent in past games (all seasons in the data, any ${tl()}).</p><div class="grid2" style="margin-top:10px">${side(h, a)}${side(a, h)}</div></div>`;
 }
 function h2hPanel(h, a) {
   const g = (D.h2h[[h, a].sort().join("|")] || []).slice().reverse();
@@ -719,7 +729,7 @@ function h2hPanel(h, a) {
 function fixtureRow(f) {
   const P = markets(f.exp_home_pts, f.exp_away_pts), fav = P.mar >= 0 ? f.home : f.away;
   return `<div class="fx" data-match="${f.home}|${f.away}" style="cursor:pointer">
-    <div class="when">${kickoff(f.kickoff_utc)}<br>${f.phase === "RS" ? "Round " + f.round : esc(f.phase)}</div>
+    <div class="when">${kickoff(f.kickoff_utc)}<br>${C.rounds || f.phase !== "RS" ? esc(slot(f, true)) : esc(f.note || "")}</div>
     <div class="teams"><div class="row" style="gap:8px">${badge(f.home)}${esc(name(f.home))} <span class="muted">vs</span> ${badge(f.away)}${esc(name(f.away))}</div>
       ${probBar(f.home, f.away, P.home)}
       <div class="mini">Expected ${fmt(P.mh, 0)}–${fmt(P.ma, 0)} · ${esc(short(fav))} ${sgn(-Math.abs(Math.round(P.mar * 2) / 2), 1)} · total ${fmt(Math.round(P.tot * 2) / 2, 1)} · OT ${pct(P.ot)}</div></div>
@@ -727,11 +737,11 @@ function fixtureRow(f) {
 }
 function viewFixtures() {
   const F = D.fixtures;
-  const byRound = {}; F.forEach(f => (byRound[`${f.phase === "RS" ? "Round " + f.round : f.phase}`] ||= []).push(f));
+  const byRound = {}; F.forEach(f => (byRound[slot(f, true)] ||= []).push(f));
   $("#view").innerHTML = `<section class="row between"><h2>Upcoming games</h2></section>
   <p class="note">Model view of the next games: win probability, expected score, fair spread and total. Open a game for spread and total ladders, team points, winning margin and a price checker. Times are in your time zone.</p>
   ${F.length ? Object.entries(byRound).slice(0, 4).map(([r, fs]) => `<div class="panel"><h3>${esc(r)}</h3>${fs.map(fixtureRow).join("")}</div>`).join("") :
-    `<div class="panel"><p class="empty">No upcoming games in the schedule${D.source === "mirror" ? " (this build used the backup results feed, which has no schedule; the next refresh from the official EuroLeague feed brings them back)" : ""}. The Matchup tab predicts any pairing.</p></div>`}`;
+    `<div class="panel"><p class="empty">No upcoming games in the schedule${C.key === "euroleague" && D.source === "mirror" ? " (this build used the backup results feed, which has no schedule; the next refresh from the official EuroLeague feed brings them back)" : ""}. The Matchup tab predicts any pairing.</p></div>`}`;
   $("#view").onclick = e => { const f = e.target.closest("[data-match]"); if (f) { const [h, a] = f.dataset.match.split("|"); goMatch(h, a); } };
 }
 
@@ -742,7 +752,7 @@ function viewModel() {
   const c = (m, k, dp) => { const v = M.models[m]?.[k]; return `<td class="num"${v != null && v === best(k) ? ' style="color:var(--win);font-weight:700"' : ""}>${v == null ? "–" : fmt(v, dp)}</td>`; };
   const R = Object.entries(M.ratings).sort((a, b) => b[1].net - a[1].net);
   $("#view").innerHTML = `<section><h2>How the predictions work</h2></section>
-  <div class="panel"><p class="note">Three models each predict the score; a blend of them drives every number in the app. Win probability, spreads and totals come from a normal spread around the blended margin (±${fmt(M.sd_margin)} points) and total (±${fmt(M.sd_total)}), both measured on past prediction errors. Basketball has no draws: a tie after 40 minutes goes to overtime, so the chance of overtime is the chance of a regulation tie (scaled to the overtime rate seen in past games).</p>
+  <div class="panel"><p class="note">Three models each predict the score; a blend of them drives every number in the app. Win probability, spreads and totals come from a normal spread around the blended margin (±${fmt(M.sd_margin)} points) and total (±${fmt(M.sd_total)}), both measured on past prediction errors. Basketball has no draws: a tie after ${C.reg_min} minutes goes to overtime, so the chance of overtime is the chance of a regulation tie (scaled to the overtime rate seen in past games).</p>
     <div class="grid3" style="margin-top:14px">${["ratings", "elo", "stats"].map(m => `<div class="tile"><div class="k">${MODEL_LAB[m]}</div><p class="note" style="margin-top:4px">${esc(MODEL_HELP[m])}</p></div>`).join("")}</div></div>
   <div class="panel scroll"><h3>Back-test on ${D.season_label}</h3><p class="note">Walk-forward: every week the models are refitted on earlier games only and predict that week's ${M.backtest.current_season_games} games. Lower is better for errors, log-loss and Brier; best in green.</p>
     <table><thead><tr><th class="l">Model</th><th>Games</th><th>Margin error</th><th>Total error</th><th>Win log-loss</th><th>Brier</th><th>Winner right</th></tr></thead><tbody>
@@ -759,23 +769,31 @@ function viewModel() {
       <div class="lb-row" style="grid-template-columns:1fr auto"><span>Elo: home advantage / K / points per Elo point</span><span class="val">${M.elo.home_advantage} / ${M.elo.k} / ${fmt(M.elo.points_per_elo, 3)}</span></div>
       <div class="lb-row" style="grid-template-columns:1fr auto"><span>Games used for training</span><span class="val">${M.games_trained}</span></div></div></div>
   </div>
-  <div class="panel scroll"><h3>Ratings model: club strengths now</h3><p class="note">Expected points scored and allowed per 100 possessions against an average opponent on a neutral court, and expected pace.</p>
-    <table><thead><tr><th class="l">#</th><th class="l">Club</th><th>Offence</th><th>Defence</th><th>Net</th><th>Pace</th></tr></thead><tbody>${R.map(([k, r], i) => `<tr><td class="num">${i + 1}</td><td class="l">${tlink(k)}</td><td class="num">${fmt(r.off)}</td><td class="num">${fmt(r.def)}</td><td class="num"><b>${sgn(r.net)}</b></td><td class="num">${fmt(r.pace)}</td></tr>`).join("")}</tbody></table></div>`;
+  <div class="panel scroll"><h3>Ratings model: ${tl()} strengths now</h3><p class="note">Expected points scored and allowed per 100 possessions against an average opponent on a neutral court, and expected pace.</p>
+    <table><thead><tr><th class="l">#</th><th class="l">${tw()}</th><th>Offence</th><th>Defence</th><th>Net</th><th>Pace</th></tr></thead><tbody>${R.map(([k, r], i) => `<tr><td class="num">${i + 1}</td><td class="l">${tlink(k)}</td><td class="num">${fmt(r.off)}</td><td class="num">${fmt(r.def)}</td><td class="num"><b>${sgn(r.net)}</b></td><td class="num">${fmt(r.pace)}</td></tr>`).join("")}</tbody></table></div>`;
   $("#view").onclick = e => { const t = e.target.closest("[data-team]"); if (t) goTeam(t.dataset.team); };
 }
 
 /* ---------- load ---------- */
 function start(d) {
-  D = d;
+  D = d; C = { ...CFG_DEFAULT, ...(d.cfg || {}) };
+  LS_KEY = C.key === "euroleague" ? "el-screener" : C.key + "-screener";
+  try { Object.assign(state, JSON.parse(localStorage.getItem(LS_KEY) || "{}")); } catch (e) {}
+  if (C.eff_label !== "PIR") { PCOLS = PCOLS.map(c => c[0] === "pir" ? ["pir", C.eff_label, 1] : c); PROPS.pir[0] = C.eff_label; }
+  Object.assign(PROPS, extraProps());
+  document.title = `${C.name} Screener`; $("#lgname").textContent = C.name;
+  if (C.key === "nba") { document.querySelectorAll(".lg-bg").forEach(r => r.setAttribute("fill", "#1d5bd8")); document.querySelectorAll(".lg-st").forEach(r => r.setAttribute("fill", "#174bb5")); }
+  if (!C.rounds) { state.sortKey = "pos"; state.sortDir = 1; }  /* NBA: standings order is win percentage */
+  document.querySelectorAll("#sports a").forEach(a => { if (a.dataset.k === C.key) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   if (!D.teams[state.team]) state.team = D.order[0];
   if (!D.teams[state.home]) state.home = D.order[0];
   if (!D.teams[state.away] || state.away === state.home) state.away = D.order.find(x => x !== state.home);
   $("#asof").innerHTML = `${D.season_label} season &middot; ${D.games_this_season} games up to ${esc(D.last_game)} &middot; models trained on ${D.model.games_trained} games`;
-  $("#foot").innerHTML = `Data: <a href="https://www.euroleaguebasketball.net/euroleague/" target="_blank" rel="noopener">EuroLeague</a> official game feed${D.source === "mirror" ? ` (this build via the <a href="https://github.com/umutseve4/euroleague-pipeline" target="_blank" rel="noopener">euroleague-pipeline</a> copy)` : ""}. Updated ${esc(D.as_of)}. Predictions are model estimates, not guarantees. Bet responsibly.`;
+  $("#foot").innerHTML = C.source_html ? `Data: ${C.source_html}. Updated ${esc(D.as_of)}. Predictions are model estimates, not guarantees. Bet responsibly.` : `Data: <a href="https://www.euroleaguebasketball.net/euroleague/" target="_blank" rel="noopener">EuroLeague</a> official game feed${D.source === "mirror" ? ` (this build via the <a href="https://github.com/umutseve4/euroleague-pipeline" target="_blank" rel="noopener">euroleague-pipeline</a> copy)` : ""}. Updated ${esc(D.as_of)}. Predictions are model estimates, not guarantees. Bet responsibly.`;
   route();
 }
-const inline = document.getElementById("data-euroleague");
-(inline ? Promise.resolve(JSON.parse(inline.textContent)) : fetch("data/euroleague.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }))
+const inline = document.getElementById("data-inline") || document.getElementById("data-euroleague");
+(inline ? Promise.resolve(JSON.parse(inline.textContent)) : fetch(`data/${DATA_KEY}.json`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }))
   .then(start).catch(err => { $("#view").innerHTML = `<p class="empty">The data didn't load (${esc(err.message)}). Reload the page to try again.</p>`; });
 window.addEventListener("hashchange", route);
 </script>
