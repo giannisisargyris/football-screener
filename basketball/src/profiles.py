@@ -8,13 +8,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+from league import L
+
+ROOT = L.root
 PROC = ROOT / "data" / "processed"
 OUT = ROOT / "output"
 
 COUNTS = ["pts", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast", "stl", "tov", "blk", "pf", "fouls_drawn"]
-TOTAL_LINES = [150.5, 155.5, 160.5, 165.5, 170.5, 175.5, 180.5, 185.5]
-TEAM_LINES = [70.5, 75.5, 80.5, 85.5, 90.5, 95.5]
+TOTAL_LINES = L.total_lines
+TEAM_LINES = L.team_lines
+H1_LINE = L.h1_total_line
 
 KPI_META = {
     "ortg": ("Offensive rating", "Attack", 1, "Points scored per 100 possessions", 1),
@@ -32,7 +35,7 @@ KPI_META = {
     "drb_pct": ("Defensive rebound %", "Defence", 1, "Share of opponent misses rebounded", 1),
     "stl": ("Steals", "Defence", 1, "Steals per game", 1),
     "blk": ("Blocks", "Defence", 1, "Blocks per game", 1),
-    "pace": ("Pace", "Control", 1, "Possessions per 40 minutes", 0),
+    "pace": ("Pace", "Control", 1, f"Possessions per {L.reg_min} minutes", 0),
     "tov_pct": ("Turnover %", "Control", 1, "Turnovers per 100 possessions (lower is better)", -1),
     "orb_pct": ("Offensive rebound %", "Control", 1, "Share of own misses rebounded", 1),
     "ast_rate": ("Assist rate", "Control", 1, "Assists per made field goal", 1),
@@ -78,7 +81,7 @@ def split(df: pd.DataFrame) -> dict:
     a.update({k: v for k, v in ra.items() if k != "rtg"})
     w = int(df.won.sum())
     out = {"played": n, "w": w, "l": n - w, "pf": int(df.pts.sum()), "pa": int(df.opp_pts.sum()),
-           "ortg": rf["rtg"], "drtg": ra["rtg"], "net": rf["rtg"] - ra["rtg"], "pace": sm["poss"] * 40 / sm["minutes"],
+           "ortg": rf["rtg"], "drtg": ra["rtg"], "net": rf["rtg"] - ra["rtg"], "pace": sm["poss"] * L.reg_min / sm["minutes"],
            "margin": (df.pts - df.opp_pts).mean(), "total": (df.pts + df.opp_pts).mean(), "for": f, "against": a}
     if df.q1.notna().all():
         out["h1_for"] = float((df.q1 + df.q2).mean())
@@ -105,7 +108,7 @@ def hits(df: pd.DataFrame) -> dict:
         h["h1_win"] = (h1 > oh1).mean()
         h["h1_win_game_win"] = ((h1 > oh1) & (df.won == 1)).mean()
         h["q1_win"] = (df.q1 > df.opp_q1).mean()
-        h["h1_tot_o80.5"] = ((h1 + oh1) > 80.5).mean()
+        h[f"h1_tot_o{H1_LINE}"] = ((h1 + oh1) > H1_LINE).mean()
     return {k: (round(float(v), 4) if isinstance(v, (float, np.floating)) else v) for k, v in h.items()}
 
 
@@ -186,7 +189,7 @@ def main() -> None:
             trend = {"net_last5": l5["net"], "net_season": s["net"], "delta": l5["net"] - s["net"]}
         prev_df = T[(T.season == prev) & (T.team == t)] if prev else T.iloc[0:0]
         out_teams[t] = {
-            "name": teams.loc[t, "name"], "short": teams.loc[t, "short"], "aliases": teams.loc[t, "aliases"].split("|"),
+            "name": teams.loc[t, "name"], "short": teams.loc[t, "short"], "conf": teams.loc[t, "conf"] if "conf" in teams.columns else None, "aliases": teams.loc[t, "aliases"].split("|"),
             "season": s, "home": split(d[d.is_home == 1]), "away": split(d[d.is_home == 0]), "last5": split(last5), "last10": split(d.tail(10)),
             "prev": split(prev_df[prev_df.phase == "RS"]) if len(prev_df) else {"played": 0},
             "hits": {"season": hits(d), "home": hits(d[d.is_home == 1]), "away": hits(d[d.is_home == 0]), "last10": hits(d.tail(10)),
@@ -204,7 +207,12 @@ def main() -> None:
             out_teams[t].setdefault("kpi_rank", {})[key] = i + 1
 
     # standings: wins, then head-to-head is not modelled; point difference breaks ties
-    order = sorted(cur_teams, key=lambda t: (-out_teams[t]["season"].get("w", 0), -(out_teams[t]["season"].get("pf", 0) - out_teams[t]["season"].get("pa", 0))))
+    # (NBA: win percentage first, since teams have played different numbers of games)
+    def standing(t):
+        x = out_teams[t]["season"]
+        wins = x.get("w", 0) / max(x.get("played", 0), 1) if not L.rounds else x.get("w", 0)
+        return (-wins, -(x.get("pf", 0) - x.get("pa", 0)))
+    order = sorted(cur_teams, key=standing)
 
     # head to head (all seasons in the data): score, both box scores, top players
     PG = pd.read_csv(PROC / "player_games.csv") if (PROC / "player_games.csv").exists() else pd.DataFrame()
@@ -218,9 +226,9 @@ def main() -> None:
     def box(mk, team):
         r = TB.loc[(mk, team)]
         fga = r.fg2a + r.fg3a
-        return {"pts": int(r.pts), "efg": (r.fg2m + 1.5 * r.fg3m) / max(fga, 1) * 100, "fg2": f"{int(r.fg2m)}/{int(r.fg2a)}", "fg3": f"{int(r.fg3m)}/{int(r.fg3a)}",
+        return {"pts": int(r.pts), "efg": round((r.fg2m + 1.5 * r.fg3m) / max(fga, 1) * 100, 1), "fg2": f"{int(r.fg2m)}/{int(r.fg2a)}", "fg3": f"{int(r.fg3m)}/{int(r.fg3a)}",
                 "ft": f"{int(r.ftm)}/{int(r.fta)}", "reb": int(r.oreb + r.dreb), "oreb": int(r.oreb), "ast": int(r.ast), "tov": int(r.tov), "stl": int(r.stl),
-                "blk": int(r.blk), "pf": int(r.pf), "ortg": r.pts / r.poss * 100, "q": [None if pd.isna(r[f"q{i}"]) else int(r[f"q{i}"]) for i in range(1, 5)],
+                "blk": int(r.blk), "pf": int(r.pf), "ortg": round(r.pts / r.poss * 100, 1), "q": [None if pd.isna(r[f"q{i}"]) else int(r[f"q{i}"]) for i in range(1, 5)],
                 "top": top.get((mk, team), [])}
     h2h = {}
     curset = set(cur_teams)
@@ -229,7 +237,7 @@ def main() -> None:
             continue
         key = "|".join(sorted([g.home, g.away]))
         h2h.setdefault(key, []).append({"date": g.date, "season": g.season, "phase": g.phase, "home": g.home, "away": g.away, "hp": int(g.home_pts), "ap": int(g.away_pts),
-                                        "ot": int(g.ot), "pace": g.pace, "hb": box(g.match_key, g.home), "ab": box(g.match_key, g.away)})
+                                        "ot": int(g.ot), "pace": round(g.pace, 1), "hb": box(g.match_key, g.home), "ab": box(g.match_key, g.away)})
 
     # players: current-season averages, last 5, previous season, game log and record against each opponent
     players = {}
@@ -278,21 +286,26 @@ def main() -> None:
               "ot_rate": float(G[G.season == cur].ot.mean()), "for": lg.get("for"), "kpi": {k: float(np.nanmean([kpis[t].get(k) if kpis[t].get(k) is not None else np.nan for t in cur_teams])) for k in KPI_META}}
 
     fixtures = []
+    if len(P) and not L.rounds:  # NBA: the next three weeks (the full schedule is ~1,000 games)
+        k = pd.to_datetime(P.kickoff_utc, utc=True)
+        P = P[k < k.min() + pd.Timedelta(days=21)]
     if len(P):
         for _, p in P.iterrows():
             fixtures.append({c: (None if pd.isna(v) else v) for c, v in p.items()
                              if not c.startswith("p_") or c in ("p_home_win", "p_away_win", "p_overtime")})
 
+    cfg = {"key": L.key, "name": L.name, "reg_min": L.reg_min, "team_word": L.team_word, "eff_label": L.eff_label, "eff_help": L.eff_help,
+           "rounds": L.rounds, "conferences": L.conferences, "source_html": L.source_html}
     src = (ROOT / "data" / "raw" / "SOURCE").read_text().strip() if (ROOT / "data" / "raw" / "SOURCE").exists() else "official"
     data = {
-        "league": "EuroLeague", "season": cur, "season_label": f"{cur[1:5]}/{str(int(cur[1:5]) + 1)[2:]}",
+        "league": L.name, "cfg": cfg, "season": cur, "season_label": f"{cur[1:5]}/{str(int(cur[1:5]) + 1)[2:]}",
         "prev_label": f"{prev[1:5]}/{str(int(prev[1:5]) + 1)[2:]}" if prev else None,
         "as_of": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "last_game": str(G.date.max()),
-        "games_this_season": int((G.season == cur).sum()), "rounds_played": int(G[(G.season == cur) & (G.phase == "RS")]["round"].max() or 0),
+        "games_this_season": int((G.season == cur).sum()), "rounds_played": int(G[(G.season == cur) & (G.phase == "RS")]["round"].max() or 0) if L.rounds else 0,
         "source": src, "has_quarters": bool(TC.q1.notna().all() and len(TC)),
         "order": order, "teams": out_teams, "kpi_meta": {k: {"label": v[0], "group": v[1], "dp": v[2], "help": v[3], "better": v[4]} for k, v in KPI_META.items()},
         "league_avg": league, "fixtures": fixtures, "matchup": matchup, "h2h": h2h, "model": rep, "players": players,
-        "lines": {"total": TOTAL_LINES, "team": TEAM_LINES},
+        "lines": {"total": TOTAL_LINES, "team": TEAM_LINES, "h1_total": H1_LINE},
     }
     (OUT / "screener_data.json").write_text(json.dumps(rnd(data), separators=(",", ":")))
     print(f"screener_data.json: {(OUT / 'screener_data.json').stat().st_size // 1024} KB, {len(cur_teams)} teams, {len(fixtures)} fixtures, {len(players)} players")

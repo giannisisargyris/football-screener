@@ -1,4 +1,7 @@
-# EuroLeague team profiles, predictions and screener
+# EuroLeague and NBA team profiles, predictions and screener
+
+> **NBA:** the same code builds an NBA screener at `<pages-url>/nba/` ("NBA" on the home screen).
+> See [NBA](#nba) at the end: only fetching and table-building differ; models, profiles and the page are shared.
 
 The basketball sibling of the football screener: same look, same delivery. It is published
 with the football app at `https://<user>.github.io/<repo>/euroleague/` and installs on a
@@ -67,3 +70,30 @@ hard to beat: the blend is only slightly better than the recent league average.
 - Box scores have no player availability: injuries and rest show up only after the fact.
 - Early in a season, ratings lean on last season (Elo carry-over, time-weighted regressions).
 - Playoff and Final Four games are in the data and the models; their home court is the same parameter.
+
+## NBA
+
+`./run_nba.sh` (about 2 minutes) builds `app/nba/` with the same tabs, models and markets.
+Every shared script reads `BB_LEAGUE` (`euroleague` by default, `nba` in `run_nba.sh`); the
+differences between leagues are in `src/league.py` (48-minute games, Elo settings, line grids,
+"Team" instead of "Club", game score instead of PIR, conferences, no rounds).
+
+| Source | What | Notes |
+|---|---|---|
+| [sportsdataverse-data](https://github.com/sportsdataverse/sportsdataverse-data) releases (ESPN feed, rebuilt daily) | Schedule with points by quarter, team box scores, player box scores | No key, plain CSV from GitHub. Team data for 2024/25 to 2026/27, players for the last two seasons. Past seasons are cached in `nba/data/raw/` |
+
+| Script | Output (under `nba/`) |
+|---|---|
+| `src/fetch_nba.py` | `data/raw/nba_schedule_<YYYY>.csv`, `team_box_<YYYY>.csv`, `player_box_<YYYY>.csv` (YYYY = year the season ends) |
+| `src/build_dataset_nba.py` | `data/processed/` with the same tables as the EuroLeague; `teams.csv` adds `conf` |
+| `model.py`, `profiles.py`, `build_app.py`, `build_artifact.py` | as above, into `nba/output/`, `../app/nba/` and `nba/screener/artifact.html` |
+
+- Team key = the usual abbreviation (`BOS`, `GSW`, `NYK`…); ESPN's codes (`GS`, `NY`, `UTAH`…) are mapped in `src/teams_nba.py`.
+  Season code `N2026` = 2026/27. `match_key = <US date>_<home>_<away>`.
+- Only the 30 teams' regular season, NBA Cup, play-in and playoff games count (no preseason or All-Star games).
+  The Cup final, which doesn't count in the real standings, is in the team records here.
+- Standings are ordered by win percentage, with an East/West filter. Fixtures cover the next three weeks.
+- Player efficiency is Hollinger's game score (GmSc) in the column the EuroLeague uses for PIR. NBA props add Reb+Ast.
+- Neutral-site games (Cup knockouts, international games) still give the listed home team home court.
+- Back-test on 2026/27 so far (381 games): blend win log-loss 0.639 vs 0.695 for the home-court baseline,
+  margin error 11.5 points vs 12.5; totals 14.8 vs 15.1. Margin spread ±15, total ±19.

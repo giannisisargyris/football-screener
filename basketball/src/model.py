@@ -1,4 +1,4 @@
-"""EuroLeague prediction models, walk-forward back-test and predictions.
+"""Basketball prediction models (EuroLeague and NBA), walk-forward back-test and predictions.
 
 Three models each give an expected score for both teams (Elo gives the margin only):
   ratings  opponent-adjusted offensive/defensive efficiency (points per 100 possessions)
@@ -6,12 +6,12 @@ Three models each give an expected score for both teams (Elo gives the margin on
   elo      margin-of-victory Elo carried across seasons; margin = Elo gap / scale
   stats    ridge + gradient boosting on pre-game rolling box-score features
            (four factors, ratings, pace, Elo) predicting each team's points
-  blend    weighted average of the three, weights fitted on 2025/26 second half
+  blend    weighted average of the three, weights fitted on last season's second half
            (walk-forward), shrunk halfway to equal
 
 Win probability, spreads and totals come from a normal distribution around the blended
 margin and total, with spreads (standard deviations) measured on back-test errors.
-There are no draws: a tie after 40 minutes goes to overtime.
+There are no draws: a tie after regulation goes to overtime.
 
 Outputs (output/): model_report.json, predictions.csv, matchup.json, elo.json, backtest.csv
 """
@@ -29,8 +29,10 @@ from scipy.stats import norm
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 
+from league import L
+
 warnings.filterwarnings("ignore")
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = L.root
 PROC = ROOT / "data" / "processed"
 OUT = ROOT / "output"
 MODELS = ["ratings", "elo", "stats"]
@@ -73,7 +75,7 @@ def rolling_features(T: pd.DataFrame, half_life: float = 8.0) -> pd.DataFrame:
 
 
 class Elo:
-    def __init__(self, k: float = 22.0, hfa: float = 70.0, carry: float = 0.75):
+    def __init__(self, k: float = L.elo_k, hfa: float = L.elo_hfa, carry: float = L.elo_carry):
         self.k, self.hfa, self.carry = k, hfa, carry
         self.r: dict[str, float] = {}
         self.season = None
@@ -214,10 +216,10 @@ def markets(mh: float, ma: float, sd_m: float, sd_t: float, ot_scale: float = 1.
            "p_overtime": round(float(min(0.2, norm.pdf(mar / sd_m) / sd_m * ot_scale)), 4)}
     for line in np.arange(-25.5, 26, 1.0):  # home handicap: home + line beats away
         out[f"p_home_cover_{line:+.1f}"] = round(float(norm.cdf((mar + line) / sd_m)), 4)
-    for line in np.arange(130.5, 201, 1.0):
+    for line in np.arange(*L.total_grid, 1.0):
         out[f"p_total_over_{line:.1f}"] = round(float(1 - norm.cdf((line - tot) / sd_t)), 4)
     for side, mu in (("home", mh), ("away", ma)):
-        for line in np.arange(60.5, 106, 1.0):
+        for line in np.arange(*L.team_grid, 1.0):
             out[f"p_{side}_over_{line:.1f}"] = round(float(1 - norm.cdf((line - mu) / sd_team)), 4)
     bands = [(0.5, 5.5), (5.5, 10.5), (10.5, 15.5), (15.5, 99)]
     for lo, hi in bands:
