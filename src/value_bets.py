@@ -133,7 +133,10 @@ def main() -> None:
     events = json.loads(Path(args.odds).read_text())
     if isinstance(events, dict):
         events = events.get("events") or events.get("data") or [events]
-    preds = pd.read_csv(OUT / "predictions.csv")
+    try:
+        preds = pd.read_csv(OUT / "predictions.csv")
+    except pd.errors.EmptyDataError:  # no fixtures in the next 9 days
+        preds = pd.DataFrame(columns=["home_key", "away_key"])
     report = json.loads((OUT / "model_report.json").read_text())
     alpha = {k: v.get("nb_alpha", 0.0) for k, v in report.items()}
     aliases = alias_map()
