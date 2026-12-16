@@ -43,13 +43,53 @@ def fetch() -> None:
             (RAW / f"{folder}_results.csv").write_bytes(b)
 
 
+# names the feed sometimes uses for a club instead of its usual open-matchday name
+ALIASES = {"Bayern Munich": "Bayern München", "Red Star Belgrade": "Crvena Zvezda", "F.C. København": "Copenhagen",
+           "FC København": "Copenhagen", "RB Salzburg": "Salzburg", "Red Bull Salzburg": "Salzburg"}
+_DROP = {"fc", "afc", "fk", "cf", "sc", "ac", "sk", "if", "aif", "bk", "the"}
+
+
+def _key(s) -> str:
+    words = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower().replace(".", " ").replace("-", " ").split()
+    return "".join(w for w in words if w not in _DROP and w.isascii())
+
+
+def canon_map() -> dict[str, str]:
+    """Normalised club name -> TEAMS key, from the key itself, its slug, domestic and display names."""
+    out = {}
+    for k, v in TEAMS.items():
+        for n in (k, v[0], v[3], DISPLAY.get(k)):
+            if n:
+                out.setdefault(_key(n), k)
+    for a, k in ALIASES.items():
+        out[_key(a)] = k
+    return out
+
+
+def canon(name):
+    """The TEAMS key for a club name as the European feeds write it (unknown names pass through)."""
+    if name in TEAMS or not isinstance(name, str):
+        return name
+    return CANON.get(_key(name), name)
+
+
 def read(name: str) -> pd.DataFrame:
     p = RAW / name
-    return pd.read_csv(p) if p.exists() and p.stat().st_size > 50 else pd.DataFrame()
+    df = pd.read_csv(p) if p.exists() and p.stat().st_size > 50 else pd.DataFrame()
+    if name.startswith("UEFA_") and len(df):
+        for col in ("home", "away"):
+            if col in df:
+                df[col] = df[col].map(canon)
+        # the feed has listed some matches twice, once under each spelling of a club's name
+        df = df.drop_duplicates([c for c in ("date", "home", "away") if c in df]).reset_index(drop=True)
+    return df
 
 
 def norm(s) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower() if c.isalnum())
+
+
+CANON = canon_map()
 
 
 def all_matches() -> pd.DataFrame:
