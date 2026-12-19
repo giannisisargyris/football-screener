@@ -139,6 +139,15 @@ TEAMS = {
     "Inter Escaldes": ("inter-escaldes", "IES", None, None, "AND"), "Kauno Žalgiris": ("kauno-zalgiris", "KZA", None, None, "LTU"),
     "L. Red Imps": ("lincoln-red-imps", "LRI", None, None, "GIB"), "Riga": ("riga-fc", "RIG", None, None, "LAT"),
 }
+# Other spellings of TEAMS names in open-matchday's UEFA files. Since Dec 2026 it merges two feeds
+# (fixturedl and espn), so many matches appear twice under different names; build_europe.read() maps
+# these and drops the duplicates.
+ALIASES = {
+    "Bayern Munich": "Bayern München", "Fenerbahce": "Fenerbahçe", "Sabah FK": "Sabah", "Slavia Prague": "Slavia Praha",
+    "Sparta Prague": "Sparta Praha", "FC Porto": "Porto", "Stade Rennais": "Rennes", "AFC Bournemouth": "Bournemouth",
+    "Lillestrom": "Lillestrøm", "RB Salzburg": "Salzburg", "F.C. København": "Copenhagen", "Iberia 1999": "Iberia Tbilisi",
+    "Mjällby AIF": "Mjällby", "Red Star Belgrade": "Crvena Zvezda",
+}
 DISPLAY = {"Atleti": "Atlético Madrid", "B. Dortmund": "Borussia Dortmund", "Leipzig": "RB Leipzig", "Paris": "Paris Saint-Germain",
            "S. Bratislava": "Slovan Bratislava", "Slavia Praha": "Slavia Prague", "Sparta Praha": "Sparta Prague",
            "GNK Dinamo": "Dinamo Zagreb", "H. Beer-Sheva": "Hapoel Beer-Sheva", "L. Red Imps": "Lincoln Red Imps",

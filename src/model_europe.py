@@ -321,6 +321,10 @@ def main() -> None:
         kt = pd.to_datetime(fixtures.kickoff_time, utc=True, format="mixed")
         nowu = pd.Timestamp.now("UTC")
         upcoming = fixtures[(kt >= nowu - pd.Timedelta(hours=3)) & (kt <= nowu + pd.Timedelta(days=9))]
+        if upcoming.empty and (kt >= nowu).any():
+            # winter break: take the 9 days from the next fixture instead
+            start = kt[kt >= nowu].min()
+            upcoming = fixtures[(kt >= start) & (kt <= start + pd.Timedelta(days=9))]
         preds = []
         for fx in upcoming.itertuples():
             mk, M, models = block(fx.home_key, fx.away_key)

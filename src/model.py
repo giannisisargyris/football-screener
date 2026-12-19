@@ -419,6 +419,10 @@ def main(league: str = "epl") -> None:
     kt = pd.to_datetime(fixtures.kickoff_time, utc=True, format="mixed")
     now = pd.Timestamp.now("UTC")
     upcoming = fixtures[(kt >= now - pd.Timedelta(hours=3)) & (kt <= now + pd.Timedelta(days=9))]
+    if upcoming.empty and (kt >= now).any():
+        # winter or international break: take the 9 days from the next fixture instead
+        start = kt[kt >= now].min()
+        upcoming = fixtures[(kt >= start) & (kt <= start + pd.Timedelta(days=9))]
     gws = sorted(upcoming.gameweek.unique())
     rows = []
     for fx in upcoming.itertuples():
