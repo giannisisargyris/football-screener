@@ -21,7 +21,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_league import BASIC, CURRENT_SEASON, get, to_long  # noqa: E402
-from europe import APP_LEAGUE, COMPS, DISPLAY, DOMESTIC, FOLDER_COUNTRY, OM_BASE, TEAMS  # noqa: E402
+from europe import ALIASES, APP_LEAGUE, COMPS, DISPLAY, DOMESTIC, FOLDER_COUNTRY, OM_BASE, TEAMS  # noqa: E402
 from leagues import LEAGUES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +45,14 @@ def fetch() -> None:
 
 def read(name: str) -> pd.DataFrame:
     p = RAW / name
-    return pd.read_csv(p) if p.exists() and p.stat().st_size > 50 else pd.DataFrame()
+    d = pd.read_csv(p) if p.exists() and p.stat().st_size > 0 else pd.DataFrame()
+    if name.startswith("UEFA_1_") and not d.empty:
+        # two feeds, two spellings: map aliases, then keep the most complete copy of each match
+        d["home"], d["away"] = d.home.replace(ALIASES), d.away.replace(ALIASES)
+        d = (d.assign(_n=d.notna().sum(axis=1)).sort_values("_n", ascending=False)
+             .drop_duplicates(["date", "home", "away"]).drop(columns="_n").sort_values(["date", "time"])
+             .reset_index(drop=True))
+    return d
 
 
 def norm(s) -> str:

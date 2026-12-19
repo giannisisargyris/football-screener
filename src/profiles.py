@@ -236,7 +236,10 @@ def main(league: str = "epl") -> None:
     elo = json.loads((OUT / "elo.json").read_text())
     report = json.loads((OUT / "model_report.json").read_text())
     matrix = json.loads((OUT / "matchup_matrix.json").read_text())
-    preds = pd.read_csv(OUT / "predictions.csv")
+    try:
+        preds = pd.read_csv(OUT / "predictions.csv")
+    except pd.errors.EmptyDataError:  # no fixtures to predict
+        preds = pd.DataFrame(columns=["match_key", "gameweek", "kickoff_time", "home_key", "away_key"])
     vb_path = OUT / "value_bets.json"
     value_bets = json.loads(vb_path.read_text()) if vb_path.exists() else None
 
