@@ -61,6 +61,7 @@ Install on a phone:
 | `src/build_europe.py` | `data/processed/europe/all_matches.csv`, `data/processed/<ucl/uel/uecl>/…` | European matches, fixtures, each club's domestic record (team names mapped in `src/europe.py`) |
 | `src/model_europe.py` | `output/<ucl/uel/uecl>/…` | Cross-league strength model, walk-forward back-test, predictions and matchup matrix |
 | `src/build_league.py` | `data/processed/<league>/…`, `data/processed/epl_timing.csv` | Same tables for the other five leagues (team names mapped in `src/leagues.py`) |
+| `src/build_players.py` | `output/<league>/player_matches.csv`, `screener/data/<league>_players.json` | Per-match player stats for all nine competitions (see Player stats) |
 | `screener/index.html` | | Static page reading `screener/data/<league>.json` |
 | `src/build_app.py` | `app/` | Installable phone app: page + manifest + icons + offline service worker + data |
 
@@ -84,6 +85,22 @@ splits (goal minutes don't say which team scored, except in the Bundesliga), and
 turnovers (no pitch locations).
 Recoveries, final-third passes, chances created and fouls won are summed from player
 match stats, so they cover this season only.
+
+## Player stats
+
+`src/build_players.py` reads open-matchday's `players_2627.csv` for every league and European competition:
+minutes, starts, goals, assists, shots, shots on target, fouls committed and won, cards and keeper saves, one row
+per player per match, this season only. The Premier League also gets xG, xA, tackles (won and lost) and chances
+created from FPL Core Insights; the two sources are paired by match, minutes and name. The Players tab has
+averages, prop hit rates for any line, and a page per player; Team and Matchup show the clubs' players.
+
+- **Minutes are repaired.** For starters who scored, assisted or were booked and later went off, the feed gives the
+  minute of that event instead of when they left, and it gives sent-off players 90. `fix_minutes` works the real
+  minutes out from when the substitutes came on. Against FPL Core Insights, 97% of the repaired feed is within
+  two minutes; what can't be worked out is left empty and kept out of per-90 rates. The Premier League uses
+  FPL minutes directly.
+- Hit rates are past results, not predictions. There is no injury or suspension data.
+- A league whose player file is missing or broken only loses its player stats; the rest of the app still builds.
 
 ## Models
 
