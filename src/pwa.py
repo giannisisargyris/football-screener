@@ -56,15 +56,32 @@ TAIL = """
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {}));
 }
-/* an app left open for hours reloads when you come back to it, so it never shows old data for long */
-const openedAt = Date.now();
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && navigator.onLine && Date.now() - openedAt > 3 * 3600e3) location.reload();
-});
+/* A phone usually resumes the app where it was left instead of opening it again. So on coming back,
+   compare the published worker with the version this page was built with, and reload if there is a newer one. */
+const BUILD = "__VERSION__";
+let checkedAt = Date.now(), checking = false;
+async function checkForUpdate() {
+  if (document.visibilityState !== "visible" || checking || Date.now() - checkedAt < 60e3) return;
+  checking = true;
+  try {
+    const r = await fetch("sw.js", { cache: "no-store" }), m = r.ok && (await r.text()).match(/VERSION = "([^"]+)"/);
+    checkedAt = Date.now();
+    if (m && m[1] !== BUILD) location.reload();
+  } catch (e) { /* offline: try again next time */ }
+  checking = false;
+}
+document.addEventListener("visibilitychange", checkForUpdate);
+window.addEventListener("pageshow", checkForUpdate);
+window.addEventListener("focus", checkForUpdate);
 </script>
 </body>
 </html>
 """
+
+
+def page_tail(version: str) -> str:
+    """End of the page. version must be the one given to service_worker."""
+    return TAIL.replace("__VERSION__", version)
 
 
 def service_worker(version: str, prefix: str = "") -> str:

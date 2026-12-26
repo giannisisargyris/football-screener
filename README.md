@@ -36,7 +36,7 @@ python3 src/model.py laliga                    # one league: epl, championship, 
 
 `app/` is the screener as an installable web app (built by `src/build_app.py`): it gets
 a home-screen icon, opens full screen without browser bars, and keeps the last data
-for offline use (opening it online always loads the newest version: `src/pwa.py`).
+for offline use (opening or returning to it online loads the newest version: `src/pwa.py`).
 
 Hosting on GitHub Pages (free, refreshes itself twice a day):
 1. Create a public GitHub repository and push this folder to its `main` branch.

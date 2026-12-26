@@ -17,7 +17,7 @@ from pathlib import Path
 from league import BASE, L
 
 sys.path.append(str(BASE.parent / "src"))
-from pwa import TAIL, service_worker  # noqa: E402
+from pwa import page_tail, service_worker  # noqa: E402
 
 ROOT = L.root
 APP = BASE.parent / "app" / L.key
@@ -86,12 +86,12 @@ def main() -> None:
     cut = page.index("</style>") + len("</style>")
     page_head = page[:cut].replace('<meta name="claude:viewport-fit-sides" content="cover">\n', "")
     head = HEAD.replace("__THEME__", L.theme).replace("__NAME__", L.name)
-    (APP / "index.html").write_text(head.replace("__PAGE_HEAD__", page_head) + page[cut:] + TAIL)
-    (APP / "manifest.webmanifest").write_text(json.dumps(MANIFEST, indent=2))
     data = ROOT / "output" / "screener_data.json"
+    version = str(int(data.stat().st_mtime))
+    (APP / "index.html").write_text(head.replace("__PAGE_HEAD__", page_head) + page[cut:] + page_tail(version))
+    (APP / "manifest.webmanifest").write_text(json.dumps(MANIFEST, indent=2))
     (APP / "data").mkdir(exist_ok=True)
     shutil.copy(data, APP / "data" / f"{L.key}.json")
-    version = str(int(data.stat().st_mtime))
     (APP / "sw.js").write_text(service_worker(version, "el-" if L.key == "euroleague" else f"{L.key}-"))
     if os.environ.get("REDRAW_ICONS") or not (ICONS / "icon-512.png").exists():
         ICONS.mkdir(exist_ok=True)
