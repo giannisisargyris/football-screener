@@ -57,6 +57,7 @@ Install on a phone:
 | `src/build_dataset.py` | `data/processed/teams.csv`, `matches.csv`, `team_matches.csv`, `fixtures.csv` | Clean tables, one row per team per match in `team_matches.csv` |
 | `src/model.py` | `output/model_report.json`, `predictions.csv`, `matchup_matrix.json`, `elo.json` | Trains and evaluates the models, predicts the next two gameweeks |
 | `src/profiles.py` | `output/team_profiles.csv`, `screener_data.json` | Season profiles, home/away and opponent-tier splits, head-to-head records |
+| `src/correlations.py` | `correlations` in `screener_data.json` | Called by `profiles.py` (see Correlations) |
 | `src/value_bets.py ODDS.json` | `output/value_bets.csv`, `value_bets.json` | Optional: model vs bookmaker prices (see below) |
 | `src/build_europe.py` | `data/processed/europe/all_matches.csv`, `data/processed/<ucl/uel/uecl>/…` | European matches, fixtures, each club's domestic record (team names mapped in `src/europe.py`) |
 | `src/model_europe.py` | `output/<ucl/uel/uecl>/…` | Cross-league strength model, walk-forward back-test, predictions and matchup matrix |
@@ -86,6 +87,18 @@ splits (goal minutes don't say which team scored, except in the Bundesliga), and
 turnovers (no pitch locations).
 Recoveries, final-third passes, chances created and fouls won are summed from player
 match stats, so they cover this season only.
+
+## Correlations
+
+The Correlations tab shows how match stats move together, for each of the six domestic leagues, over every match since
+2024/25: a team's own stats against each other, a team's stats against its opponent's, and match totals. "Adjusted for
+clubs" removes each club's season level, the opponent's season level and home advantage, leaving what changes from match
+to match. Links whose 99% range (600 resamples of whole matches) includes zero are shown as unclear.
+
+- Possession, passes, tackles and xG are Premier League only. The other five leagues have goals, shots, shots on target,
+  corners, fouls and yellow cards. The European cups have goals only, so no matrix.
+- Tackles use 2025/26 onward, because the 2024/25 feed counts only tackles won.
+- These are links inside the same match, not causes and not predictions.
 
 ## Player stats
 

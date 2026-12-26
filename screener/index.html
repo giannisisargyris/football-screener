@@ -186,6 +186,17 @@ footer a, .sub a, .note a { color: var(--for) }
   .panel { animation: pop .25s ease-out both }
   @keyframes pop { from { transform: translateY(4px) } to { transform: none } }
 }
+.corr th, .corr td { padding: 6px 4px; text-align: center }
+.corr th:first-child, .corr td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; padding-right: 10px }
+.corr .cc { font: 12px var(--mono); min-width: 46px; border: 1px solid var(--surface); border-radius: 6px; cursor: pointer; color: var(--fg) }
+.corr .unclear { color: var(--muted) }
+.corr .self { background: var(--raised); cursor: default }
+.corr tr.on .team-link { color: var(--for) }
+.corr-list th small { font-weight: 600; text-transform: none; letter-spacing: 0 }
+.corr-list .dim { opacity: .6 }
+.dv { position: relative; width: 150px; height: 12px; background: linear-gradient(var(--muted), var(--muted)) 50% 0 / 1px 100% no-repeat, var(--raised); border-radius: 4px }
+@media (max-width: 560px) { .dv { width: 70px } .corr-list .rw { display: none } .corr-list th, .corr-list td { padding-inline: 5px } }
+.dv span { position: absolute; top: 0; bottom: 0; border-radius: 4px }
 </style>
 
 <header class="hero"><div class="stripes"></div><div class="wrap">
@@ -210,7 +221,7 @@ footer a, .sub a, .note a { color: var(--for) }
   </div>
 </div></header>
 <nav class="tabs" aria-label="Views"><div class="wrap" id="tabs">
-  <a href="#table">Table</a><a href="#team">Team</a><a href="#players">Players</a><a href="#kpis">KPIs</a><a href="#hitrates">Hit rates</a><a href="#matchup">Matchup</a><a href="#fixtures">Fixtures</a><a href="#value">Value bets</a><a href="#model">Model</a>
+  <a href="#table">Table</a><a href="#team">Team</a><a href="#players">Players</a><a href="#kpis">KPIs</a><a href="#hitrates">Hit rates</a><a href="#correlations">Correlations</a><a href="#matchup">Matchup</a><a href="#fixtures">Fixtures</a><a href="#value">Value bets</a><a href="#model">Model</a>
 </div></nav>
 <main class="wrap" id="view"><p class="empty">Warming up…</p></main>
 <footer class="wrap" id="foot">Predictions are model estimates, not guarantees. Bet responsibly.</footer>
@@ -255,9 +266,10 @@ const TIERS = () => D.tiers || [6, 8, 6];
 const domLine = d => !d ? "–" : `${d.position ? ordinal(d.position) + " of " + d.of + ", " : ""}${d.w}-${d.d}-${d.l}, ${fmt(d.ppg, 2)} pts/match`;
 const state = { league: "epl", team: "arsenal", home: "arsenal", away: "chelsea", split: "season", side: "for", sortKey: "points", sortDir: -1,
   kpiSort: "xpts", kpiDir: -1, hitSplit: "season", fx: null, odds: {},
-  player: null, pMode: "avg", pSplit: "season", pPer: "match", pTeam: "all", pPos: "all", pMin: 5, pSort: null, pDir: -1, prop: "shots", propLine: null, pStarts: false, pLast5: 3 };
+  player: null, pMode: "avg", pSplit: "season", pPer: "match", pTeam: "all", pPos: "all", pMin: 5, pSort: null, pDir: -1, prop: "shots", propLine: null, pStarts: false, pLast5: 3,
+  cView: "team", cAdj: "raw", cStat: "possession" };
 try { Object.assign(state, JSON.parse(localStorage.getItem("pl-screener") || "{}")); } catch (e) {}
-const save = () => { try { localStorage.setItem("pl-screener", JSON.stringify({ league: state.league, team: state.team, home: state.home, away: state.away, split: state.split, side: state.side, hitSplit: state.hitSplit, player: state.player, pMode: state.pMode, pSplit: state.pSplit, pPer: state.pPer, pPos: state.pPos, pMin: state.pMin, prop: state.prop, pStarts: state.pStarts, pLast5: state.pLast5 })); } catch (e) {} };
+const save = () => { try { localStorage.setItem("pl-screener", JSON.stringify({ league: state.league, team: state.team, home: state.home, away: state.away, split: state.split, side: state.side, hitSplit: state.hitSplit, player: state.player, pMode: state.pMode, pSplit: state.pSplit, pPer: state.pPer, pPos: state.pPos, pMin: state.pMin, prop: state.prop, pStarts: state.pStarts, pLast5: state.pLast5, cView: state.cView, cAdj: state.cAdj, cStat: state.cStat })); } catch (e) {} };
 
 const STAT_LABEL = { goals: "Goals", xg: "xG", possession: "Possession %", shots: "Shots", shots_on_target: "Shots on target",
   corners: "Corners", fouls: "Fouls", yellow_cards: "Yellow cards", red_cards: "Red cards", tackles_won: "Tackles won",
@@ -287,7 +299,7 @@ document.addEventListener("pointermove", e => { const t = e.target.closest?.("[d
 
 function route() {
   const h = (location.hash || "#table").slice(1);
-  const views = { table: viewTable, team: viewTeam, players: viewPlayers, player: viewPlayer, kpis: viewKpis, hitrates: viewHit, matchup: viewMatchup, fixtures: viewFixtures, value: viewValue, model: viewModel };
+  const views = { table: viewTable, team: viewTeam, players: viewPlayers, player: viewPlayer, kpis: viewKpis, hitrates: viewHit, correlations: viewCorr, matchup: viewMatchup, fixtures: viewFixtures, value: viewValue, model: viewModel };
   const v = views[h] ? h : "table";
   const tab = v === "player" ? "players" : v;
   document.querySelectorAll("#tabs a").forEach(a => { if (a.getAttribute("href") === "#" + tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
@@ -795,6 +807,63 @@ function viewKpis() {
     const t = e.target.closest("[data-team]"); if (t) return goTeam(t.dataset.team);
     const s = e.target.closest("[data-ksort]"); if (s) { const k = s.dataset.ksort; state.kpiDir = state.kpiSort === k ? -state.kpiDir : -1; state.kpiSort = k; viewKpis(); }
   };
+}
+
+/* ---------- Correlations ---------- */
+const CORR_LABEL = { ...STAT_LABEL, tackles_won: "Tackles", clearances: "Clearances" };
+const CORR_SHORT = { goals: "Gls", xg: "xG", big_chances: "BigCh", shots: "Sh", shots_on_target: "SoT", touches_opp_box: "Box", corners: "Cor", possession: "Poss", passes: "Pass",
+  pass_accuracy: "Acc", offsides: "Offs", fouls: "Fls", yellow_cards: "YC", tackles_won: "Tkl", interceptions: "Int", clearances: "Clr", saves: "Sav" };
+const CORR_STEP = { possession: 10, passes: 100, pass_accuracy: 5, shots: 5, touches_opp_box: 10, clearances: 10, fouls: 5, tackles_won: 5, interceptions: 5 }; // others: 1
+const rWord = r => { const a = Math.abs(r); return a < .1 ? "almost none" : a < .3 ? "weak" : a < .5 ? "moderate" : "strong"; };
+const rFmt = r => r == null ? "" : (r < 0 ? "−" : "") + Math.abs(r).toFixed(2);
+const rFill = r => `color-mix(in srgb, var(--${r < 0 ? "against" : "for"}) ${Math.round(Math.min(Math.abs(r) / .7, 1) * 60)}%, var(--surface))`;
+function viewCorr() {
+  const C = D.correlations;
+  if (!C) { $("#view").innerHTML = `<h2>Correlations</h2><p class="empty">Not available for ${esc(D.league_name)}: the free data for European matches only has goals. Pick one of the six domestic leagues.</p>`; return; }
+  const view = C.views[state.cView] ? state.cView : "team", adj = state.cAdj === "adjusted" ? "adjusted" : "raw";
+  const V = C.views[view], M = V[adj], S = view === "total" ? C.total_stats : C.stats, L = k => CORR_LABEL[k];
+  const stat = S.includes(state.cStat) ? state.cStat : S.includes("possession") ? "possession" : S.includes("corners") ? "corners" : S[0], i = S.indexOf(stat);
+  const own = view === "opponent" ? "Team's " : view === "total" ? "Total " : "", oth = view === "opponent" ? "opponent's " : view === "total" ? "total " : "";
+  const lc = k => k === "xg" ? "xG" : L(k).replace(" %", "").toLowerCase();
+  // a stat against itself, and possession against the opponent's (always 100 minus it), say nothing
+  const trivial = (a, b) => a === b && (view !== "opponent" || a === "possession");
+  const cell = (a, b) => { const x = S.indexOf(a), y = S.indexOf(b), r = M.r[x][y];
+    if (trivial(a, b) || r == null) return `<td class="cc self"></td>`;
+    const ok = M.clear[x][y];
+    return `<td class="cc${ok ? "" : " unclear"}" data-cstat="${a}" style="background:${ok ? rFill(r) : "transparent"}" data-tip="<b>${own}${esc(own ? lc(a) : L(a))} and ${oth}${esc(lc(b))}</b><br>${rFmt(r)} (${ok ? rWord(r) : "no clear link"})<br>99% range ${rFmt(M.lo[x][y])} to ${rFmt(M.hi[x][y])}">${rFmt(r)}</td>`; };
+  const step = CORR_STEP[stat] || 1, cut = V.cuts[i], dp = k => ["possession", "passes", "pass_accuracy"].includes(k) ? 0 : ["goals", "xg", "yellow_cards", "offsides"].includes(k) ? 2 : 1;
+  const c0 = v => fmt(v, stat === "xg" ? 2 : Number.isInteger(v) ? 0 : 1), unit = ["possession", "pass_accuracy"].includes(stat) ? "%" : "";
+  const rows = S.map((k, j) => ({ k, j, r: M.r[i][j] })).filter(x => !trivial(stat, x.k) && x.r != null).sort((a, b) => (M.clear[i][b.j] - M.clear[i][a.j]) || Math.abs(b.r) - Math.abs(a.r));
+  const seg = (attr, cur, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button data-${attr}="${v}" aria-pressed="${v === cur}">${l}</button>`).join("")}</div>`;
+  const yrs = C.seasons.map(s => s.slice(0, 4) + "/" + s.slice(7));
+  $("#view").innerHTML = `
+  <section class="row between"><h2>Correlations</h2><div class="row">
+    ${seg("cview", view, [["team", "Same team"], ["opponent", "Vs opponent"], ["total", "Match totals"]], "What to compare")}
+    ${seg("cadj", adj, [["raw", "All matches"], ["adjusted", "Adjusted for clubs"]], "Method")}</div></section>
+  <p class="note">${{ team: "How a team's stats move together in the same match.", opponent: "How a team's stats (rows) move with its opponent's stats (columns) in the same match.", total: "Both teams added up, which is what bets on match totals settle on." }[view]}
+    ${adj === "adjusted" ? "Each stat is measured against what the club usually makes, what the opponent usually allows and home advantage, so this shows what changes from match to match and not that good teams have more of everything." : "Good and weak teams are mixed together here, so part of a link can just be team strength. \"Adjusted for clubs\" takes that out."}
+    ${C.n_matches.toLocaleString("en")} matches, ${yrs[0]} to ${yrs.at(-1)}.</p>
+  <div class="panel"><div class="row between"><h3>What goes with ${{ team: "a team's ", opponent: "a team's ", total: "total " }[view]}${esc(lc(stat))}?</h3><label class="ctl">Stat<select id="cStat">${S.map(k => `<option value="${k}"${k === stat ? " selected" : ""}>${esc(L(k))}</option>`).join("")}</select></label></div>
+    <div class="scroll" style="margin-top:10px"><table class="corr-list"><thead><tr><th class="l">${view === "opponent" ? "Opponent's stat" : "Stat"}</th><th class="l" colspan="2">Correlation</th>
+      <th title="Average in the third of matches with the least ${esc(lc(stat))}">Low<br><small>${c0(cut[0])}${unit} or less</small></th><th>Middle</th><th title="Average in the third of matches with the most ${esc(lc(stat))}">High<br><small>over ${c0(cut[1])}${unit}</small></th><th>Per +${step}${unit ? " pts" : ""}</th></tr></thead>
+    <tbody>${rows.map(({ k, j, r }) => { const ok = M.clear[i][j], a = V.avg[i][j], w = Math.abs(r) * 50;
+      return `<tr class="${ok ? "" : "dim"}"><td class="l">${esc(L(k))}</td><td class="num l"><b>${rFmt(r)}</b> <span class="note rw">${ok ? rWord(r) : "unclear"}</span></td>
+        <td class="l"><div class="dv" role="img" aria-label="${rFmt(r)}"><span style="${r < 0 ? "right" : "left"}:50%;width:${w}%;background:var(--${r < 0 ? "against" : "for"})"></span></div></td>${a.map(v => `<td class="num">${fmt(v, dp(k))}</td>`).join("")}<td class="num">${sgn(r * M.sd[j] / M.sd[i] * step, k === "passes" ? 0 : 2)}</td></tr>`; }).join("")}</tbody></table></div>
+    <p class="note" style="margin-top:10px">Low, middle and high are the plain averages in the thirds of matches with the least and most ${esc(lc(stat))}. The last column is the average change that goes with ${step} more${unit ? " percentage points" : ""}${adj === "adjusted" ? ", adjusted for clubs" : ""}. Greyed rows could be chance.</p></div>
+  <div class="panel"><h3>Full matrix</h3>
+    <div class="legend"><span><i style="background:var(--for)"></i>Rise together</span><span><i style="background:var(--against)"></i>One up, other down</span><span>No color: could be chance</span></div>
+    <div class="scroll" style="margin-top:10px"><table class="corr"><thead><tr><th class="l">${view === "opponent" ? "Team ↓ Opponent →" : ""}</th>${S.map(k => `<th title="${esc(L(k))}">${CORR_SHORT[k]}</th>`).join("")}</tr></thead>
+    <tbody>${S.map(a => `<tr${a === stat ? ' class="on"' : ""}><td class="l"><button class="team-link" data-cstat="${a}">${esc(L(a))}</button></td>${S.map(b => cell(a, b)).join("")}</tr>`).join("")}</tbody></table></div></div>
+  <div class="panel"><h3>How to read this</h3><p class="note" style="margin-top:8px">+1 means two stats always rise together, −1 means one always falls when the other rises, 0 means no link. Squaring it gives the share explained: 0.30 explains 9% of the differences, so most of the match is still something else.</p>
+    <p class="note" style="margin-top:8px">A link isn't a cause. A team that is behind attacks more, so it can have more shots and more of the ball because it is losing. Some stats contain others: goals are shots on target, and shots on target are shots. These are links inside the same match. They help with bet builders and with spotting two bets that are really one, but don't predict the next match by themselves.</p>
+    ${S.includes("tackles_won") ? `<p class="note" style="margin-top:8px">Tackles are won and lost together, from 2025/26 on: the 2024/25 data only counted tackles won.</p>` : ""}</div>`;
+  $("#view").onclick = e => {
+    const b = e.target.closest("[data-cview],[data-cadj],[data-cstat]"); if (!b) return;
+    if (b.dataset.cview) state.cView = b.dataset.cview; else if (b.dataset.cadj) state.cAdj = b.dataset.cadj; else state.cStat = b.dataset.cstat;
+    save(); viewCorr();
+    if (b.dataset.cstat) $("#cStat").closest(".panel").scrollIntoView({ block: "nearest" });
+  };
+  $("#cStat").onchange = e => { state.cStat = e.target.value; save(); viewCorr(); };
 }
 
 /* ---------- Hit rates ---------- */
