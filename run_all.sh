@@ -20,6 +20,8 @@ for lg in ucl uel uecl; do
   python3 src/profiles.py "$lg"
   cp "output/$lg/screener_data.json" "screener/data/$lg.json"
 done
+# Player stats for all nine competitions (warns and carries on if a league has none)
+python3 src/build_players.py
 rm -f screener/screener_data.json
 python3 src/build_app.py
 python3 src/build_artifact.py
