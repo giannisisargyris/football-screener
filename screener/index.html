@@ -255,9 +255,9 @@ const TIERS = () => D.tiers || [6, 8, 6];
 const domLine = d => !d ? "–" : `${d.position ? ordinal(d.position) + " of " + d.of + ", " : ""}${d.w}-${d.d}-${d.l}, ${fmt(d.ppg, 2)} pts/match`;
 const state = { league: "epl", team: "arsenal", home: "arsenal", away: "chelsea", split: "season", side: "for", sortKey: "points", sortDir: -1,
   kpiSort: "xpts", kpiDir: -1, hitSplit: "season", fx: null, odds: {},
-  player: null, pMode: "avg", pSplit: "season", pPer: "match", pTeam: "all", pPos: "all", pMin: 5, pSort: null, pDir: -1, prop: "shots", propLine: null, pStarts: false };
+  player: null, pMode: "avg", pSplit: "season", pPer: "match", pTeam: "all", pPos: "all", pMin: 5, pSort: null, pDir: -1, prop: "shots", propLine: null, pStarts: false, pLast5: 3 };
 try { Object.assign(state, JSON.parse(localStorage.getItem("pl-screener") || "{}")); } catch (e) {}
-const save = () => { try { localStorage.setItem("pl-screener", JSON.stringify({ league: state.league, team: state.team, home: state.home, away: state.away, split: state.split, side: state.side, hitSplit: state.hitSplit, player: state.player, pMode: state.pMode, pSplit: state.pSplit, pPer: state.pPer, pPos: state.pPos, pMin: state.pMin, prop: state.prop, pStarts: state.pStarts })); } catch (e) {} };
+const save = () => { try { localStorage.setItem("pl-screener", JSON.stringify({ league: state.league, team: state.team, home: state.home, away: state.away, split: state.split, side: state.side, hitSplit: state.hitSplit, player: state.player, pMode: state.pMode, pSplit: state.pSplit, pPer: state.pPer, pPos: state.pPos, pMin: state.pMin, prop: state.prop, pStarts: state.pStarts, pLast5: state.pLast5 })); } catch (e) {} };
 
 const STAT_LABEL = { goals: "Goals", xg: "xG", possession: "Possession %", shots: "Shots", shots_on_target: "Shots on target",
   corners: "Corners", fouls: "Fouls", yellow_cards: "Yellow cards", red_cards: "Red cards", tackles_won: "Tackles won",
@@ -588,44 +588,101 @@ function propTable(ids, k, line) {
     ${shown.map(r => `<tr><td class="l">${plink(r.id)}</td><td class="l">${badge(r.p.team)}</td>${cell(r.s)}${cell(r.l10)}${cell(r.l5)}<td class="num">${fmt(r.avg, 2)}</td><td class="num">${r.n}</td>
       <td class="l">${r.opp ? `${r.f.home_key === r.p.team ? "vs" : "at"} ${esc(short(r.opp))}` : "–"}</td>${showOpp ? `<td class="num">${r.al ? `${fmt(r.al.v, 1)} (${sgn((r.al.r - 1) * 100, 0)}%)` : "–"}</td>` : ""}<td class="l">${r.p.pos || "Sub"}</td></tr>`).join("")}</tbody></table>` };
 }
-const propControls = (k, line) => `<label class="ctl">Stat<select id="propSel" style="min-width:150px">${PL.props.map(x => `<option value="${x}"${x === k ? " selected" : ""}>${PROPS[x][0]}</option>`).join("")}</select></label>
-  <label class="ctl">Over<input id="propLine" type="number" step="1" min="0.5" value="${line}"></label>
+/* ---- next match: chance of going over a line if the player starts (src/model_players.py) ---- */
+const MIN_EDGE = 0.03;   // same bar as the "Value" chip on the Value bets tab
+const minOdds = p => p < 0.01 ? "–" : (Math.ceil((1 + MIN_EDGE) / p * 100 - 1e-9) / 100).toFixed(2);
+const pctP = p => p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : pct(p);
+/* negative binomial with mean mu and spread a: chance of more than the line */
+function overProb(mu, a, line) {
+  const r = 1 / a, q = a * mu / (1 + a * mu); let p = Math.pow(1 + a * mu, -r), sum = 0;
+  for (let n = 0; n <= Math.floor(line); n++) { sum += p; p *= (n + r) / (n + 1) * q; }
+  return Math.min(1, Math.max(0, 1 - sum));
+}
+/* p.pred: [starts in the club's last matches, of how many, expected minutes, expected count per stat] */
+function nextPred(id) {
+  const p = PL.players[id], f = nextFixture(p.team), M = PL.model;
+  if (!p.pred || !M || !f || PL.next?.[p.team] !== f.match_key) return null;
+  const home = f.home_key === p.team;
+  return { f, home, opp: home ? f.away_key : f.home_key, l5: p.pred[0], of: p.pred[1], min: p.pred[2],
+    mu: k => p.pred[3 + M.stats.indexOf(k)] ?? null, over(k, line) { const mu = this.mu(k); return mu == null ? null : overProb(mu, M.spread[k], line); } };
+}
+const beats = k => PL.model?.report?.[k]?.beats_hit_rate;
+const weakNote = k => PL.model?.report?.[k] && !beats(k) ? ` <b>${esc(PROPS[k][0])} did not beat a simple hit rate in testing, so don't bet on these numbers alone.</b>` : "";
+function nextTable(ids, k, line) {
+  const rows = ids.map(id => { const n = nextPred(id), c = n && n.over(k, line); if (c == null || n.l5 < state.pLast5) return null;
+    const v = PL.players[id].log.filter(g => g[2]).map(g => propVal(g, k)).filter(x => x != null);
+    return { id, p: PL.players[id], n, c, hits: v.filter(x => x > line).length, of: v.length }; }).filter(Boolean).sort((a, b) => b.c - a.c);
+  return { n: rows.length, html: `<table class="heat"><thead><tr><th class="l">Player</th><th title="If he starts">Chance</th><th title="Lowest odds that leave a ${MIN_EDGE * 100}% edge if the chance is right">Min. odds</th><th class="l">Club</th><th class="l">Next</th><th title="Expected number in the match">Expected</th><th title="How often he went over the line in his starts in this competition">Past starts</th><th title="Starts in the club's last matches, all competitions in the app">Started lately</th><th class="l">Pos</th></tr></thead><tbody>
+    ${rows.slice(0, 100).map(r => `<tr><td class="l">${plink(r.id)}</td><td class="cell" style="background:color-mix(in srgb, var(--accent) ${Math.round(r.c * 75)}%, var(--surface))">${pctP(r.c)}</td><td class="num"><b>${minOdds(r.c)}</b></td><td class="l">${badge(r.p.team)}</td><td class="l">${r.n.home ? "vs" : "at"} ${esc(short(r.n.opp))}</td><td class="num">${fmt(r.n.mu(k), 2)}</td><td class="num">${r.hits}/${r.of}</td><td class="num">${r.n.l5} of ${r.n.of}</td><td class="l">${r.p.pos || "Sub"}</td></tr>`).join("")}</tbody></table>` };
+}
+/* player page: every stat for the next match */
+function nextPanel(id, k, line) {
+  const n = nextPred(id); if (!n) return "";
+  const c = n.over(k, line), ks = PL.model.stats.filter(x => n.mu(x) != null);
+  return `<div class="panel scroll"><h3>Next match: ${n.home ? "vs" : "at"} ${esc(name(n.opp))}, ${esc(n.f.match_key.slice(0, 10))}</h3>
+    ${c == null ? "" : `<div class="chips" style="margin-top:12px"><span class="chip">Over ${line} ${esc(PROPS[k][0].toLowerCase())} <b>${pctP(c)}</b></span><span class="chip">Min. odds <b>${minOdds(c)}</b></span></div>`}
+    <p class="note" style="margin-top:10px">Chances if he starts, playing about ${n.min} minutes. He started ${n.l5} of the club's last ${n.of} matches. Minimum odds leave a ${MIN_EDGE * 100}% edge if the chance is right. Check the team news first: the data has no injuries or suspensions.</p>
+    <table style="margin-top:8px"><thead><tr><th class="l">Stat</th><th>Expected</th>${[.5, 1.5, 2.5].map(l => `<th>Over ${l}</th><th>Min. odds</th>`).join("")}</tr></thead><tbody>
+    ${ks.map(x => `<tr><td class="l">${PROPS[x][0]}${beats(x) ? "" : " *"}</td><td class="num">${fmt(n.mu(x), 2)}</td>${[.5, 1.5, 2.5].map(l => { if (x === "cards" && l > 1) return `<td class="num">–</td><td class="num">–</td>`; const p = n.over(x, l); return `<td class="num"><b>${pctP(p)}</b></td><td class="num">${minOdds(p)}</td>`; }).join("")}</tr>`).join("")}</tbody></table>
+    ${ks.every(beats) ? "" : `<p class="note">* Did not beat a simple hit rate in testing, so don't bet on it alone.</p>`}</div>`;
+}
+/* Model tab: how the player chances did on matches they had not seen */
+function playerModelPanel() {
+  const M = PL.model; if (!M) return "";
+  const bands = {}; M.stats.forEach(k => M.report[k].calibration.forEach(b => { const o = bands[b.band] ??= { n: 0, p: 0, h: 0 }; o.n += b.n; o.p += b.n * b.predicted; o.h += b.n * b.happened; }));
+  return `<h2 style="margin-top:24px">Player chances</h2>
+    <p class="note">Tested on starters in all nine competitions from ${esc(M.test_from)} to ${esc(M.test_to)}, refitted each week on earlier matches only. The bar to beat is the player's own hit rate in earlier starts, averaged with what is usual for his position. Improvement is the cut in log-loss, with its 95% range. This does not show the model beats bookmakers: there are no past player odds to test against.</p>
+    <div class="panel scroll"><table><thead><tr><th class="l">Stat</th><th>Starts</th><th>Improvement</th><th>Range</th><th class="l">Verdict</th><th class="l">Line</th><th>Average chance</th><th>Happened</th></tr></thead><tbody>
+    ${M.stats.map(k => { const r = M.report[k], [ln, l] = Object.entries(r.lines).sort((a, b) => a[0] - b[0])[0]; return `<tr><td class="l">${PROPS[k][0]}</td><td class="num">${r.starts}</td><td class="num">${sgn(r.gain_pct, 1)}%</td><td class="num">${sgn(r.gain_low_pct, 1)} to ${sgn(r.gain_high_pct, 1)}%</td>
+      <td class="l"><span class="chip ${r.beats_hit_rate ? "good" : "bad"}">${r.beats_hit_rate ? "Beats hit rate" : "No better"}</span></td><td class="l">Over ${ln}</td><td class="num">${pct(l.predicted)}</td><td class="num">${pct(l.happened)}</td></tr>`; }).join("")}</tbody></table></div>
+    <div class="panel scroll"><h3>Are the player chances honest?</h3><p class="note">Every chance given in the test, all stats and lines together, against how often it happened.</p>
+    <table style="margin-top:8px"><thead><tr><th class="l">Chance given</th><th>Predictions</th><th>Average chance</th><th>Happened</th></tr></thead><tbody>
+    ${Object.entries(bands).sort((a, b) => parseInt(a[0]) - parseInt(b[0])).map(([b, o]) => `<tr><td class="l">${b}</td><td class="num">${o.n}</td><td class="num">${pct(o.p / o.n)}</td><td class="num">${pct(o.h / o.n)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+const statSelect = k => `<label class="ctl">Stat<select id="propSel" style="min-width:150px">${PL.props.map(x => `<option value="${x}"${x === k ? " selected" : ""}>${PROPS[x][0]}</option>`).join("")}</select></label>`;
+const lineInput = line => `<label class="ctl">Over<input id="propLine" type="number" step="1" min="0.5" value="${line}"></label>`;
+const propControls = (k, line) => `${statSelect(k)}
+  ${lineInput(line)}
   <label class="ctl">Matches<select id="pStarts" style="min-width:130px"><option value="0">All played</option><option value="1"${state.pStarts ? " selected" : ""}>Starts only</option></select></label>`;
 function bindProps(draw) {
   const redraw = () => { save(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
   $("#propSel").onchange = e => { state.prop = e.target.value; state.propLine = null; redraw(); };
   $("#propLine").onchange = e => { const v = parseFloat(e.target.value); state.propLine = v >= 0 ? v : null; redraw(); };
-  $("#pStarts").onchange = e => { state.pStarts = e.target.value === "1"; redraw(); };
+  if ($("#pStarts")) $("#pStarts").onchange = e => { state.pStarts = e.target.value === "1"; redraw(); };
 }
 function viewPlayers() { withPlayers(drawPlayers); }
 function drawPlayers() {
-  const hit = state.pMode === "hit", sp = state.pSplit === "last5" ? "last5" : "season", team = D.teams[state.pTeam] ? state.pTeam : "all", pos = POS[state.pPos] ? state.pPos : "all";
+  const next = state.pMode === "next", hit = state.pMode === "hit", sp = state.pSplit === "last5" ? "last5" : "season", team = D.teams[state.pTeam] ? state.pTeam : "all", pos = POS[state.pPos] ? state.pPos : "all";
   const k = curProp(), line = state.propLine ?? 0.5;
-  let ids = Object.keys(PL.players).filter(id => { const p = PL.players[id]; return (team === "all" || p.team === team) && (pos === "all" || p.pos === pos) && p.season.gp >= state.pMin && (hit || state.pPer !== "90" || p.season.min >= 270) && (!hit || k !== "saves" || p.pos === "GK"); });
+  let ids = Object.keys(PL.players).filter(id => { const p = PL.players[id]; return (team === "all" || p.team === team) && (pos === "all" || p.pos === pos) && (next || p.season.gp >= state.pMin) && (hit || next || state.pPer !== "90" || p.season.min >= 270) && (!hit || k !== "saves" || p.pos === "GK"); });
   let body, n;
-  if (hit) { const t = propTable(ids, k, line); body = t.html; n = t.n; }
+  if (next) { const t = nextTable(ids, k, line); body = t.html; n = t.n; }
+  else if (hit) { const t = propTable(ids, k, line); body = t.html; n = t.n; }
   else { const key = state.pSort && (state.pSort in PL.at || ["name", "gp", "starts", "min"].includes(state.pSort)) ? state.pSort : "goals";
     n = ids.length; body = playerTable(playerRows(ids, sp, key, state.pDir).slice(0, 150), sp, key, state.pDir); }
-  const cap = hit ? 100 : 150, seg = (attr, opts, cur, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([x, l]) => `<button data-${attr}="${x}" aria-pressed="${x === cur}">${l}</button>`).join("")}</div>`;
+  const cap = hit || next ? 100 : 150, seg = (attr, opts, cur, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([x, l]) => `<button data-${attr}="${x}" aria-pressed="${x === cur}">${l}</button>`).join("")}</div>`;
   $("#view").innerHTML = `
-  <section class="row between"><h2>Players</h2><div class="row">${seg("pm", [["avg", "Stats"], ["hit", "Prop hit rates"]], hit ? "hit" : "avg", "View")}
-    ${hit ? "" : seg("ps", [["season", "Season"], ["last5", "Last 5"]], sp, "Matches") + seg("pp", [["match", "Per match"], ["90", "Per 90"], ["total", "Total"]], state.pPer, "Rate")}</div></section>
+  <section class="row between"><h2>Players</h2><div class="row">${seg("pm", [["avg", "Stats"], ["next", "Next match"], ["hit", "Prop hit rates"]], next ? "next" : hit ? "hit" : "avg", "View")}
+    ${hit || next ? "" : seg("ps", [["season", "Season"], ["last5", "Last 5"]], sp, "Matches") + seg("pp", [["match", "Per match"], ["90", "Per 90"], ["total", "Total"]], state.pPer, "Rate")}</div></section>
   <div class="row">
-    ${hit ? propControls(k, line) : ""}
+    ${hit ? propControls(k, line) : next ? statSelect(k) + lineInput(line) : ""}
     <label class="ctl">Club<select id="pTeam"><option value="all">All clubs</option>${teamOpts(team)}</select></label>
     <label class="ctl">Position<select id="pPos" style="min-width:130px"><option value="all">All</option>${Object.entries(POS).map(([x, l]) => `<option value="${x}"${x === pos ? " selected" : ""}>${l}</option>`).join("")}</select></label>
-    <label class="ctl">Min. matches<input id="pMin" type="number" min="1" max="38" value="${state.pMin}"></label>
+    ${next ? `<label class="ctl">Started lately<select id="pLast5" style="min-width:150px">${[[0, "Anyone"], [1, "1+ of last 5"], [3, "3+ of last 5"], [5, "All of last 5"]].map(([v, l]) => `<option value="${v}"${v === state.pLast5 ? " selected" : ""}>${l}</option>`).join("")}</select></label>`
+      : `<label class="ctl">Min. matches<input id="pMin" type="number" min="1" max="38" value="${state.pMin}"></label>`}
   </div>
-  <p class="note">${hit ? `How often each player went over ${line} ${esc(PROPS[k][0].toLowerCase())} in ${esc(D.league_name)} matches this season, highest first. A sub appearance counts as a match unless you pick "Starts only". These are past results, not predictions, and short runs swing a lot.${D.league[PROPS[k][3]] != null ? ` "Opp. allows" is what the next opponent gives up per match as a team, against the league average.` : ""}`
+  <p class="note">${next ? `Chance of each player going over ${line} ${esc(PROPS[k][0].toLowerCase())} in his club's next ${esc(D.league_name)} match <b>if he starts</b>, from his own rate, usual minutes, position, the opponent, home advantage and team strength. Bet only at the minimum odds or longer: they leave a ${MIN_EDGE * 100}% edge if the chance is right. There are no injuries or suspensions in the data, so check the line-ups.${weakNote(k)}`
+    : hit ? `How often each player went over ${line} ${esc(PROPS[k][0].toLowerCase())} in ${esc(D.league_name)} matches this season, highest first. A sub appearance counts as a match unless you pick "Starts only". These are past results, not predictions, and short runs swing a lot.${D.league[PROPS[k][3]] != null ? ` "Opp. allows" is what the next opponent gives up per match as a team, against the league average.` : ""}`
     : `${esc(D.league_name)} matches only, up to ${esc(PL.last_match)}. Click a column to sort, or a player for hit rates and a match log.${state.pPer === "90" ? " Per 90 leaves out players with under 270 minutes." : ""}`} ${n > cap ? `Showing the first ${cap} of ${n} players.` : `${n} players.`}</p>
-  <div class="panel scroll">${n ? body : `<p class="empty">No players match these filters.</p>`}</div>`;
+  <div class="panel scroll">${n ? body : `<p class="empty">${next && !Object.keys(PL.next || {}).length ? `No upcoming ${esc(D.league_name)} matches to predict yet.` : "No players match these filters."}</p>`}</div>`;
   const redraw = () => { save(); drawPlayers(); };
-  if (hit) bindProps(drawPlayers);
+  if (hit || next) bindProps(drawPlayers);
   $("#pTeam").onchange = e => { state.pTeam = e.target.value; redraw(); };
   $("#pPos").onchange = e => { state.pPos = e.target.value; redraw(); };
-  $("#pMin").onchange = e => { state.pMin = Math.max(1, +e.target.value || 1); redraw(); };
+  if (next) $("#pLast5").onchange = e => { state.pLast5 = +e.target.value; redraw(); };
+  else $("#pMin").onchange = e => { state.pMin = Math.max(1, +e.target.value || 1); redraw(); };
   $("#view").onclick = e => {
-    const pl = e.target.closest("[data-player]"); if (pl) { const ln = state.propLine; goPlayer(pl.dataset.player); if (hit) state.propLine = ln ?? 0.5; return; }
+    const pl = e.target.closest("[data-player]"); if (pl) { const ln = state.propLine; goPlayer(pl.dataset.player); if (hit || next) state.propLine = ln ?? 0.5; return; }
     const s = e.target.closest("[data-psort]"); if (s) { const c = s.dataset.psort; state.pDir = (state.pSort ?? "goals") === c ? -state.pDir : c === "name" ? 1 : -1; state.pSort = c; return redraw(); }
     const m = e.target.closest("[data-pm]"); if (m) { state.pMode = m.dataset.pm; return redraw(); }
     const b = e.target.closest("[data-ps]"); if (b) { state.pSplit = b.dataset.ps; return redraw(); }
@@ -657,6 +714,7 @@ function drawPlayer() {
     ${nOpp ? `<p class="note" style="margin-top:10px"><b>Next: ${f.home_key === P.team ? "vs" : "at"} ${esc(name(nOpp))}, ${esc(f.match_key.slice(0, 10))}.</b> ${al ? oppText(nOpp, k, al) : ""} ${met.length ? `${esc(P.name)} had ${met.map(g => propVal(g, k)).join(" and ")} against them earlier this season.` : ""}</p>` : ""}
     ${pts.length > 1 ? lineChart(pts, [{ key: "v", label: PROPS[k][0], short: PROPS[k][0].split(" ")[0], color: "var(--for)", area: true, dy: -6 }, { key: "line", label: "Line", short: "Line", color: "var(--against)", dy: 8 }], { label: PROPS[k][0] + " by match", dp: 1, min: 0 }) : ""}
     <p class="note">${esc(D.league_name)} matches the player appeared in, ${SEASON()}. A hit is strictly over the line.${k === "cards" ? " A red card counts as one card, and a second yellow shows as a red." : ""}</p></div>
+  ${nextPanel(id, k, line)}
   <div class="panel scroll"><h3>Match log</h3><table><thead><tr><th class="l">Date</th><th class="l">Opponent</th><th title="Player's club first">Score</th><th>Min</th>${lc.map(x => `<th title="${esc(PSTAT[x][1])}">${PSTAT[x][0]}</th>`).join("")}</tr></thead><tbody>
     ${[...P.log].reverse().map(g => `<tr><td class="l num">${M(g)[0]}</td><td class="l">${g[1] ? "vs" : "at"} ${tlink(opp(g))}</td><td class="num">${score(g)}</td><td class="num">${g[3] ?? "–"}${g[2] ? "" : " (sub)"}</td>${lc.map(x => { const v = g[PL.at[x]]; return `<td class="num">${v == null ? "–" : ["xg", "xa"].includes(x) ? fmt(v, 2) : v || `<span style="color:var(--muted)">0</span>`}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
   $("#plSel").onchange = e => goPlayer(e.target.value);
@@ -972,7 +1030,9 @@ function viewModel() {
     </tbody></table></div>
   ${R.match_models ? matchModelsPanel(R.match_models) : ""}
   ${rx && !R.match_models ? `<div class="tiles"><div class="tile"><div class="v">${fmt(rx.log_loss, 3)}</div><div class="k">Win/draw/loss log-loss (lower is better)</div></div><div class="tile"><div class="v">${fmt(rx.base_rate_log_loss, 3)}</div><div class="k">Log-loss from base rates only</div></div></div>` : ""}
-  <p class="note">${pr ? `When the real possession figure is known, the passes model misses by about ${fmt(pr.test_mae_given_actual_possession, 0)} passes instead of ${fmt(pr.test_mae_given_predicted_possession, 0)}. That's why the matchup slider lets you set possession yourself. ` : ""}Single-match stats are noisy, so even a good model misses a fair amount on any one game.</p>`;
+  <p class="note">${pr ? `When the real possession figure is known, the passes model misses by about ${fmt(pr.test_mae_given_actual_possession, 0)} passes instead of ${fmt(pr.test_mae_given_predicted_possession, 0)}. That's why the matchup slider lets you set possession yourself. ` : ""}Single-match stats are noisy, so even a good model misses a fair amount on any one game.</p>
+  <div data-playermodel></div>`;
+  fillPlayers("[data-playermodel]", playerModelPanel);
 }
 
 function viewModelEurope(R) {
@@ -991,7 +1051,9 @@ function viewModelEurope(R) {
   ${LS.length ? `<div class="panel scroll"><h3>How the model ranks the leagues</h3><p class="note">Average strength rating of every club in each league (1500 = an average club in the European competitions). Built from the coefficient prior and this season's European results.</p>
     <table style="margin-top:8px"><thead><tr><th class="l">#</th><th class="l">League</th><th>Avg rating</th><th>Clubs</th><th>In Europe</th></tr></thead><tbody>
     ${LS.map(([l, v, n, e], i) => `<tr><td class="num">${i + 1}</td><td class="l">${esc(l)}</td><td class="num">${v}</td><td class="num">${n}</td><td class="num">${e}</td></tr>`).join("")}</tbody></table></div>` : ""}
-  <p class="note">Not modelled: corners, cards, shots and possession (the feed has goals only for European matches), team news, rotation before big domestic games, and clubs with nothing left to play for. Single matches are noisy, so even a good model misses a fair amount.</p>`;
+  <p class="note">Not modelled: corners, cards, shots and possession (the feed has goals only for European matches), team news, rotation before big domestic games, and clubs with nothing left to play for. Single matches are noisy, so even a good model misses a fair amount.</p>
+  <div data-playermodel></div>`;
+  fillPlayers("[data-playermodel]", playerModelPanel);
 }
 function matchModelsPanel(M) {
   const T = M.test, names = [...Object.keys(M.weights), "blend"], best = k => Math.min(...names.map(n => T[n]?.[k] ?? 9));

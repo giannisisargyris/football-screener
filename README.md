@@ -61,6 +61,7 @@ Install on a phone:
 | `src/build_europe.py` | `data/processed/europe/all_matches.csv`, `data/processed/<ucl/uel/uecl>/…` | European matches, fixtures, each club's domestic record (team names mapped in `src/europe.py`) |
 | `src/model_europe.py` | `output/<ucl/uel/uecl>/…` | Cross-league strength model, walk-forward back-test, predictions and matchup matrix |
 | `src/build_league.py` | `data/processed/<league>/…`, `data/processed/epl_timing.csv` | Same tables for the other five leagues (team names mapped in `src/leagues.py`) |
+| `src/model_players.py` | `output/player_model_report.json`, adds to `screener/data/<league>_players.json` | Chances and minimum odds for each player's next match, with a back-test (see Next-match player chances) |
 | `src/build_players.py` | `output/<league>/player_matches.csv`, `screener/data/<league>_players.json` | Per-match player stats for all nine competitions (see Player stats) |
 | `screener/index.html` | | Static page reading `screener/data/<league>.json` |
 | `src/build_app.py` | `app/` | Installable phone app: page + manifest + icons + offline service worker + data |
@@ -99,8 +100,37 @@ averages, prop hit rates for any line, and a page per player; Team and Matchup s
   minutes out from when the substitutes came on. Against FPL Core Insights, 97% of the repaired feed is within
   two minutes; what can't be worked out is left empty and kept out of per-90 rates. The Premier League uses
   FPL minutes directly.
-- Hit rates are past results, not predictions. There is no injury or suspension data.
+- Hit rates are past results, not predictions (see Next-match player chances below). There is no injury or suspension data.
 - A league whose player file is missing or broken only loses its player stats; the rest of the app still builds.
+
+### Next-match player chances
+
+`src/model_players.py` estimates each player's chance of going over a line in his club's next match, **if he starts**.
+It pools all nine competitions: the player's rate per 90 averaged with his position's, his usual minutes when starting,
+what the opponent gives up, home advantage and the Elo gap go into a Poisson regression, and a negative-binomial spread
+turns the expected count into a chance for any line. The app shows the minimum odds that leave a 3% edge.
+
+Back-test: starters from 1 November 2026 on, refitted weekly on earlier matches, settings chosen on October only.
+The baseline is the player's hit rate in earlier starts averaged with his position's. Results are rewritten on every
+run to `output/player_model_report.json` and the Model tab. At 26 December 2026 (log-loss, 95% range from resampling matches):
+
+| Stat | Starts | Improvement | 95% range |
+|---|---|---|---|
+| Shots | 12,020 | +3.0% | +2.4% to +3.5% |
+| Shots on target | 12,020 | +2.5% | +1.9% to +3.0% |
+| Goals | 12,020 | +1.7% | +1.0% to +2.4% |
+| Assists | 12,020 | +1.0% | +0.4% to +1.6% |
+| Goals + assists | 12,020 | +1.6% | +0.8% to +2.3% |
+| Fouls committed | 12,020 | +1.0% | +0.8% to +1.3% |
+| Fouls won | 12,020 | +1.9% | +1.7% to +2.2% |
+| Cards | 12,020 | +0.0% | -0.3% to +0.3% |
+| Tackles (Premier League) | 1,432 | +1.4% | +0.7% to +2.2% |
+| Chances created (Premier League) | 1,432 | +3.5% | +2.0% to +5.0% |
+| Keeper saves | 1,202 | +5.5% | +3.7% to +7.2% |
+
+This says the chances are better than hit rates, not that they beat bookmakers: there are no past player odds to test
+against. The curve that keeps top shooters from being underrated was added after a look at the test period, but the stats
+that use it were picked on October. Not modelled: team news, injuries, suspensions, referees, and set-piece or penalty duty.
 
 ## Models
 
