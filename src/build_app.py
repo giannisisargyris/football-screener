@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pwa import TAIL, service_worker  # noqa: E402
+from pwa import page_tail, service_worker  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "screener"
@@ -84,13 +84,14 @@ def main() -> None:
     page = (SRC / "index.html").read_text()
     cut = page.index("</style>") + len("</style>")  # title, fonts and styles go in <head>
     page_head = page[:cut].replace("<title>Premier League Screener</title>", "<title>Football Screener</title>").replace('<meta name="claude:viewport-fit-sides" content="cover">\n', "")
-    (APP / "index.html").write_text(HEAD.replace("__PAGE_HEAD__", page_head) + page[cut:] + TAIL)
+    stamp = json.loads((SRC / "data" / "epl.json").read_text())["generated"]
+    version = stamp.replace(" ", "-")
+    (APP / "index.html").write_text(HEAD.replace("__PAGE_HEAD__", page_head) + page[cut:] + page_tail(version))
     (APP / "manifest.webmanifest").write_text(json.dumps(MANIFEST, indent=2))
     if (APP / "data").exists():
         shutil.rmtree(APP / "data")
     shutil.copytree(SRC / "data", APP / "data")
-    stamp = json.loads((SRC / "data" / "epl.json").read_text())["generated"]
-    (APP / "sw.js").write_text(service_worker(stamp.replace(" ", "-")))
+    (APP / "sw.js").write_text(service_worker(version))
     logo = ROOT / "src" / "logo.svg"
     icon = APP / "icons" / "icon-512.png"
     # Icons are committed; redraw only when missing or when asked (REDRAW_ICONS=1 after editing src/logo.svg).
