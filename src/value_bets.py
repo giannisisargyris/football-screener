@@ -124,7 +124,7 @@ def main() -> None:
     ap.add_argument("odds")
     ap.add_argument("--min-edge", type=float, default=3.0, help="minimum EV in % to list")
     ap.add_argument("--sample", action="store_true", help="mark output as made-up sample odds")
-    ap.add_argument("--league", default="epl", help="epl, laliga, bundesliga, seriea or ligue1")
+    ap.add_argument("--league", default="epl", help="epl, championship, laliga, bundesliga, seriea or ligue1")
     args = ap.parse_args()
     global OUT, PROC
     if args.league != "epl":

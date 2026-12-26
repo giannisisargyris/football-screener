@@ -1,7 +1,7 @@
-"""Fetch and build tables for La Liga, Bundesliga, Serie A and Ligue 1
+"""Fetch and build tables for the Championship, La Liga, Bundesliga, Serie A and Ligue 1
 (and goal timing for the Premier League).
 
-Usage: python3 src/build_league.py [laliga bundesliga seriea ligue1] [--no-fetch]
+Usage: python3 src/build_league.py [championship laliga bundesliga seriea ligue1] [--no-fetch]
 
 Writes data/processed/<league>/teams.csv, team_matches.csv, fixtures.csv, timing.csv
 in the same layout the Premier League pipeline uses, so model.py and profiles.py
@@ -110,14 +110,14 @@ def wide_from_om(r: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     })
 
 
-def to_long(w: pd.DataFrame) -> pd.DataFrame:
+def to_long(w: pd.DataFrame, per_round: int = 10) -> pd.DataFrame:
     w = w.copy()
     w["kickoff_time"] = pd.to_datetime(w.date + " " + w.time, utc=True, errors="coerce").fillna(pd.to_datetime(w.date, utc=True))
     w["season"] = w.date.map(season_of)
     w["match_key"] = w.date + "_" + w.home_key + "_" + w.away_key
     if w.gameweek.isna().any():  # history has no rounds: number each team's matches within the season
         w = w.sort_values("kickoff_time")
-        w["gameweek"] = w.gameweek.fillna(w.groupby("season").cumcount() // 10 + 1)
+        w["gameweek"] = w.gameweek.fillna(w.groupby("season").cumcount() // per_round + 1)
     rows = []
     for side, opp in (("home", "away"), ("away", "home")):
         r = pd.DataFrame({"match_key": w.match_key, "match_id": w.match_key, "season": w.season, "gameweek": w.gameweek,
@@ -150,7 +150,9 @@ def build(league: str) -> None:
     fx = pd.read_csv(RAW / league / "fixtures_2627.csv")
     w = pd.concat([wide_from_history(hist, cfg), wide_from_om(res, cfg)], ignore_index=True)
     w = w.drop_duplicates(["date", "home_key", "away_key"], keep="last")
-    long = to_long(w)
+    if not cfg.get("corners_by_half", True):
+        w[["home_corners_1h", "away_corners_1h"]] = np.nan
+    long = to_long(w, cfg.get("matches_per_round", 10))
     long.to_csv(out / "team_matches.csv", index=False)
 
     tk = {k: v[0] for k, v in cfg["teams"].items()}

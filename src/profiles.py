@@ -178,7 +178,7 @@ def kpis(d: pd.DataFrame, opp_avgs: pd.DataFrame, league: dict, next5: float | N
     return {key: r(v, KPI_META[key][3] + 1) for key, v in k.items()}
 
 
-LEAGUE_NAMES = {"epl": "Premier League", "laliga": "La Liga", "bundesliga": "Bundesliga", "seriea": "Serie A", "ligue1": "Ligue 1",
+LEAGUE_NAMES = {"epl": "Premier League", "championship": "Championship", "laliga": "La Liga", "bundesliga": "Bundesliga", "seriea": "Serie A", "ligue1": "Ligue 1",
                 "ucl": "Champions League", "uel": "Europa League", "uecl": "Conference League"}
 EUROPE = ("ucl", "uel", "uecl")
 SOURCES = {

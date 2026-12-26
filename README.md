@@ -3,17 +3,17 @@
 > **Basketball (EuroLeague and NBA)** lives in [`basketball/`](basketball/README.md): same screener and
 > phone app, published at `<pages-url>/euroleague/` and `<pages-url>/nba/` by the same workflow.
 
-Five leagues: Premier League, La Liga, Bundesliga, Serie A and Ligue 1, plus the three UEFA
+Six leagues: Premier League, Championship, La Liga, Bundesliga, Serie A and Ligue 1, plus the three UEFA
 club competitions (Champions League, Europa League, Conference League), with a switcher in the screener.
 
 | League | Source | Stats |
 |---|---|---|
 | Premier League | [FPL Core Insights](https://github.com/olbauday/FPL-Core-Insights) + open-matchday for goal times and corners by half | Full: xG, possession, passes, tackles, pressing and everything below |
 | Champions League, Europa League, Conference League | [open-matchday](https://github.com/oladeeayo/open-matchday) for the European matches and 35 domestic first divisions (2026/27) | Goals and goal minutes only |
-| La Liga, Bundesliga, Serie A, Ligue 1 | [open-matchday](https://github.com/oladeeayo/open-matchday) for 2026/27 (daily, 00:00 UTC) + [Club-Football-Match-Data](https://github.com/xgabora/Club-Football-Match-Data) (football-data.co.uk) for 2024/25 and 2025/26 | Goals, shots, shots on target, fouls, corners, cards, half-time scores, goal minutes, corners by half |
+| Championship, La Liga, Bundesliga, Serie A, Ligue 1 | [open-matchday](https://github.com/oladeeayo/open-matchday) for 2026/27 (daily, 00:00 UTC) + [Club-Football-Match-Data](https://github.com/xgabora/Club-Football-Match-Data) (football-data.co.uk) for 2024/25 and 2025/26 | Goals, shots, shots on target, fouls, corners, cards, half-time scores, goal minutes, corners by half (not for the Championship: too few matches have them) |
 
 open-matchday is free for non-commercial use with attribution; the screener footer links every source.
-For the four other leagues the screener drops xG, possession, passes, tackles,
+For the five other leagues the screener drops xG, possession, passes, tackles,
 PPDA, field tilt and expected points, and the models predict goals, shots, shots on
 target, corners, fouls and cards.
 
@@ -29,7 +29,7 @@ which the screener footer includes.
 pip install -r requirements.txt
 ./run_all.sh                                   # fetch, build, train, profile (~1 minute)
 python3 -m http.server -d screener 8000        # open http://localhost:8000
-python3 src/model.py laliga                    # one league: epl, laliga, bundesliga, seriea, ligue1
+python3 src/model.py laliga                    # one league: epl, championship, laliga, bundesliga, seriea, ligue1
 ```
 
 ## Phone app
@@ -60,7 +60,7 @@ Install on a phone:
 | `src/value_bets.py ODDS.json` | `output/value_bets.csv`, `value_bets.json` | Optional: model vs bookmaker prices (see below) |
 | `src/build_europe.py` | `data/processed/europe/all_matches.csv`, `data/processed/<ucl/uel/uecl>/…` | European matches, fixtures, each club's domestic record (team names mapped in `src/europe.py`) |
 | `src/model_europe.py` | `output/<ucl/uel/uecl>/…` | Cross-league strength model, walk-forward back-test, predictions and matchup matrix |
-| `src/build_league.py` | `data/processed/<league>/…`, `data/processed/epl_timing.csv` | Same tables for the other four leagues (team names mapped in `src/leagues.py`) |
+| `src/build_league.py` | `data/processed/<league>/…`, `data/processed/epl_timing.csv` | Same tables for the other five leagues (team names mapped in `src/leagues.py`) |
 | `screener/index.html` | | Static page reading `screener/data/<league>.json` |
 | `src/build_app.py` | `app/` | Installable phone app: page + manifest + icons + offline service worker + data |
 
@@ -120,7 +120,8 @@ Elo rating carried across seasons.
   markets from the same grid.
 
   Back-test (`match_models` in `model_report.json`, Model tab): walk forward one week at a
-  time over the current season, refitting before each week. Every model beats base rates;
+  time over the current season, refitting before each week. In the Championship the blend only just beats base rates on 1X2
+  (log-loss 1.072 against 1.076 over 264 matches, and no better on over 2.5 or BTTS);
   which single model is best changes by league, and the blend is never far from the best,
   which is why it's the default.
 

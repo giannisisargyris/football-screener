@@ -18,6 +18,36 @@ OM_BASE = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data
 HIST_URL = "https://raw.githubusercontent.com/xgabora/Club-Football-Match-Data/main/data/Matches.csv"
 
 LEAGUES = {
+    "championship": {
+        "name": "Championship", "om": "ENG_2_championship", "div": "E1", "matches_per_round": 12,
+        "corners_by_half": False,  # the feed has them for about 3% of matches, too few to show
+        "teams": {
+            "Birmingham City": ("birmingham-city", "Birmingham", "BIR"),
+            "Blackburn Rovers": ("blackburn-rovers", "Blackburn", "BLB"),
+            "Bolton Wanderers": ("bolton-wanderers", "Bolton", "BOL"),
+            "Bristol City": ("bristol-city", "Bristol City", "BRC"),
+            "Burnley": ("burnley", "Burnley", "BUR"),
+            "Cardiff City": ("cardiff-city", "Cardiff", "CAR"),
+            "Charlton Athletic": ("charlton-athletic", "Charlton", "CHA"),
+            "Derby County": ("derby-county", "Derby", "DER"),
+            "Lincoln City": ("lincoln-city", "Lincoln", "LIN"),
+            "Middlesbrough": ("middlesbrough", "Middlesbrough", "MID"),
+            "Millwall": ("millwall", "Millwall", "MIL"),
+            "Norwich City": ("norwich-city", "Norwich", "NOR"),
+            "Portsmouth": ("portsmouth", "Portsmouth", "POR"),
+            "Preston North End": ("preston-north-end", "Preston", "PNE"),
+            "Queens Park Rangers": ("queens-park-rangers", "QPR", "QPR"),
+            "Sheffield United": ("sheffield-united", "Sheffield United", "SHU"),
+            "Southampton": ("southampton", "Southampton", "SOU"),
+            "Stoke City": ("stoke-city", "Stoke", "STK"),
+            "Swansea City": ("swansea-city", "Swansea", "SWA"),
+            "Watford": ("watford", "Watford", "WAT"),
+            "West Bromwich Albion": ("west-bromwich-albion", "West Brom", "WBA"),
+            "West Ham United": ("west-ham-united", "West Ham", "WHU"),
+            "Wolverhampton Wanderers": ("wolverhampton-wanderers", "Wolves", "WOL"),
+            "Wrexham": ("wrexham", "Wrexham", "WRE"),
+        },
+    },
     "laliga": {
         "name": "La Liga", "om": "ESP_1_la-liga", "div": "SP1",
         "teams": {
