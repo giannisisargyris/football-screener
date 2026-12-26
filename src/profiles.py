@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats as sps
 
+from correlations import correlations
+
 ROOT = Path(__file__).resolve().parents[1]
 PROC, OUT = ROOT / "data" / "processed", ROOT / "output"
 CURRENT_SEASON = "2026-2027"
@@ -329,7 +331,7 @@ def main(league: str = "epl") -> None:
         "teams": profiles, "order": sorted(cur_teams, key=lambda t: names[t]), "league": league_avgs,
         "kpi_meta": {k: {"label": v[0], "group": v[1], "hib": v[2], "dp": v[3], "help": v[4]} for k, v in meta.items()},
         "hit_rates": {k: v for k, v in HIT_RATES.items() if any(profiles[t]["season"]["rates"].get(k) is not None for t in cur_teams)},
-        "h2h": h2h, "matrix": matrix, "report": report,
+        "h2h": h2h, "correlations": correlations(long), "matrix": matrix, "report": report,
         "fixtures": json.loads(preds.to_json(orient="records")),
         "value_bets": value_bets if value_bets and not value_bets.get("sample") else None,
     }
