@@ -22,6 +22,8 @@ for lg in ucl uel uecl; do
 done
 # Player stats for all nine competitions (warns and carries on if a league has none)
 python3 src/build_players.py
+# Chances for each player's next match, with a back-test. The app works without them, so a failure only warns.
+python3 src/model_players.py || echo "::warning::player predictions not updated"
 rm -f screener/screener_data.json
 python3 src/build_app.py
 python3 src/build_artifact.py
