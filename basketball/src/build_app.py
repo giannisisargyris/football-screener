@@ -11,9 +11,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from league import BASE, L
+
+sys.path.append(str(BASE.parent / "src"))
+from pwa import TAIL, service_worker  # noqa: E402
 
 ROOT = L.root
 APP = BASE.parent / "app" / L.key
@@ -39,16 +43,6 @@ __PAGE_HEAD__
 <body>
 """
 
-TAIL = """
-<script>
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-}
-</script>
-</body>
-</html>
-"""
-
 MANIFEST = {
     "name": f"{L.name} Screener",
     "short_name": L.name,
@@ -66,32 +60,6 @@ MANIFEST = {
         {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
     ],
 }
-
-SW = """// Service worker: app shell cache-first, game data network-first with offline fallback.
-const VERSION = "__VERSION__", P = "__PREFIX__-";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
-self.addEventListener("install", e => {
-  e.waitUntil(caches.open(P + "shell-" + VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
-});
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith(P + "shell-") && k !== P + "shell-" + VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
-self.addEventListener("fetch", e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET") return;
-  if (url.origin === location.origin && url.pathname.includes("/__KEY__/data/")) {
-    e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(P + "data").then(c => c.put(e.request, copy)); return r; })
-      .catch(() => caches.match(e.request)));
-    return;
-  }
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(r => {
-    if (r.ok && (url.origin === location.origin || url.hostname.endsWith("gstatic.com") || url.hostname.endsWith("googleapis.com"))) {
-      const copy = r.clone(); caches.open(P + "shell-" + VERSION).then(c => c.put(e.request, copy));
-    }
-    return r;
-  })));
-});
-"""
 
 ICON_JS = r"""
 const { chromium } = require('playwright'); const fs = require('fs');
@@ -124,7 +92,7 @@ def main() -> None:
     (APP / "data").mkdir(exist_ok=True)
     shutil.copy(data, APP / "data" / f"{L.key}.json")
     version = str(int(data.stat().st_mtime))
-    (APP / "sw.js").write_text(SW.replace("__VERSION__", version).replace("__KEY__", L.key).replace("__PREFIX__", "el" if L.key == "euroleague" else L.key))
+    (APP / "sw.js").write_text(service_worker(version, "el-" if L.key == "euroleague" else f"{L.key}-"))
     if os.environ.get("REDRAW_ICONS") or not (ICONS / "icon-512.png").exists():
         ICONS.mkdir(exist_ok=True)
         js = ROOT / "output" / "_icons.js"
