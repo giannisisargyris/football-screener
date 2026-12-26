@@ -205,7 +205,7 @@ footer a, .sub a, .note a { color: var(--for) }
     <div><h1><span id="lgName">Premier League</span> <span class="hl">Screener</span></h1><div class="sub" id="asof">Loading match data…</div></div>
   </div>
   <div class="seg leagues" role="group" aria-label="League" id="leagues">
-    <button data-league="epl" aria-pressed="true">Premier League</button><button data-league="laliga" aria-pressed="false">La Liga</button><button data-league="bundesliga" aria-pressed="false">Bundesliga</button><button data-league="seriea" aria-pressed="false">Serie A</button><button data-league="ligue1" aria-pressed="false">Ligue 1</button><button class="euro" data-league="ucl" aria-pressed="false" title="UEFA Champions League">⭐ Champions League</button><button class="euro" data-league="uel" aria-pressed="false" title="UEFA Europa League">Europa League</button><button class="euro" data-league="uecl" aria-pressed="false" title="UEFA Conference League">Conference League</button><a class="sport-link" href="https://giannisisargyris.github.io/football-screener/euroleague/" title="EuroLeague basketball screener">🏀 EuroLeague</a><a class="sport-link" href="https://giannisisargyris.github.io/football-screener/nba/" title="NBA screener">🏀 NBA</a>
+    <button data-league="epl" aria-pressed="true">Premier League</button><button data-league="championship" aria-pressed="false" title="English Championship (EFL)">Championship</button><button data-league="laliga" aria-pressed="false">La Liga</button><button data-league="bundesliga" aria-pressed="false">Bundesliga</button><button data-league="seriea" aria-pressed="false">Serie A</button><button data-league="ligue1" aria-pressed="false">Ligue 1</button><button class="euro" data-league="ucl" aria-pressed="false" title="UEFA Champions League">⭐ Champions League</button><button class="euro" data-league="uel" aria-pressed="false" title="UEFA Europa League">Europa League</button><button class="euro" data-league="uecl" aria-pressed="false" title="UEFA Conference League">Conference League</button><a class="sport-link" href="https://giannisisargyris.github.io/football-screener/euroleague/" title="EuroLeague basketball screener">🏀 EuroLeague</a><a class="sport-link" href="https://giannisisargyris.github.io/football-screener/nba/" title="NBA screener">🏀 NBA</a>
   </div>
 </div></header>
 <nav class="tabs" aria-label="Views"><div class="wrap" id="tabs">
@@ -820,7 +820,7 @@ function matchModelsPanel(M) {
 }
 
 const cache = {};
-const DEFAULT_TEAM = { epl: ["arsenal", "chelsea"], laliga: ["real-madrid", "barcelona"], bundesliga: ["bayern-munich", "dortmund"], seriea: ["inter", "milan"], ligue1: ["psg", "marseille"],
+const DEFAULT_TEAM = { epl: ["arsenal", "chelsea"], championship: ["west-ham-united", "southampton"], laliga: ["real-madrid", "barcelona"], bundesliga: ["bayern-munich", "dortmund"], seriea: ["inter", "milan"], ligue1: ["psg", "marseille"],
   ucl: ["real-madrid", "bayern-munich"], uel: ["milan", "juventus"], uecl: ["ajax", "atalanta"] };
 function loadLeague(lg) {
   if (!DEFAULT_TEAM[lg]) lg = "epl";

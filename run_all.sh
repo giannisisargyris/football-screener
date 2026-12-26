@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Refresh data, retrain models, rebuild profiles and the screener data files for all five leagues
+# Refresh data, retrain models, rebuild profiles and the screener data files for all six leagues
 # and the three UEFA club competitions.
 set -euo pipefail
 cd "$(dirname "$0")"
 python3 src/fetch_data.py
 python3 src/build_dataset.py
-python3 src/build_league.py            # La Liga, Bundesliga, Serie A, Ligue 1 + Premier League goal timing
+python3 src/build_league.py            # Championship, La Liga, Bundesliga, Serie A, Ligue 1 + Premier League goal timing
 mkdir -p screener/data
-for lg in epl laliga bundesliga seriea ligue1; do
+for lg in epl championship laliga bundesliga seriea ligue1; do
   python3 src/model.py "$lg" > /dev/null
   python3 src/profiles.py "$lg"
 done
 cp output/screener_data.json screener/data/epl.json
-for lg in laliga bundesliga seriea ligue1; do cp "output/$lg/screener_data.json" "screener/data/$lg.json"; done
+for lg in championship laliga bundesliga seriea ligue1; do cp "output/$lg/screener_data.json" "screener/data/$lg.json"; done
 # Champions League, Europa League, Conference League: one cross-league strength model for all three
 python3 src/build_europe.py
 python3 src/model_europe.py > /dev/null
